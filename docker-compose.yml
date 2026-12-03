@@ -44,5 +44,21 @@ services:
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --describe
         echo "Topics ready."
 
+  simulator:
+    build: .
+    # Not started by "docker compose up". You start it on purpose with "docker compose run"
+    profiles: ["replay"]
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    volumes:
+      # The CSV stays on your laptop and is mounted read-only into the container
+      - ./data:/app/data:ro
+    # The fixed part of the command
+    entrypoint: ["python", "-m", "simulator.replay", "--csv", "/app/data/PS_20174392719_1491204439457_log.csv"]
+    # Default options. Anything after "docker compose run simulator" replaces these
+    command: ["--rate", "10", "--limit", "1000", "--seed", "42"]
 volumes:
   kafka_data:
