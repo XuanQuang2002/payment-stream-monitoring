@@ -87,20 +87,20 @@ docker compose exec kafka /opt/kafka/bin/kafka-get-offsets.sh \
   --bootstrap-server kafka:29092 --topic transaction-events
 ```
 
-**5. Run the realtime consumer (locally for now)**
+**5. The realtime consumer**
+
+`docker compose up -d` (step 3) already started it. Check it is healthy and look at its logs:
 
 ```bash
-python3.12 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-
-KAFKA_BOOTSTRAP_SERVERS=localhost:9092 PYTHONPATH=src python -m consumer_rt.consumer
+docker compose ps consumer-rt
+docker compose logs consumer-rt --tail 20
 ```
 
-Stop it with Ctrl+C. It prints the final counts of stored, duplicate and invalid events. Then check:
+Count the stored transactions and check the consumer lag:
 
 ```bash
-sqlite3 state/realtime.db "SELECT COUNT(*) FROM transactions;"
+docker compose exec consumer-rt python -c \
+  "import sqlite3; print(sqlite3.connect('/app/state/realtime.db').execute('SELECT COUNT(*) FROM transactions').fetchone())"
 
 docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh \
   --bootstrap-server kafka:29092 --describe --group consumer-rt

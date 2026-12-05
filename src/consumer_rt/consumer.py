@@ -2,12 +2,15 @@
 
 import logging
 import os
+import signal
 import sqlite3
 from datetime import UTC, datetime
+from pathlib import Path
 
 from confluent_kafka import Consumer, Message, Producer
 
 from consumer_rt.dead_letter import make_dead_letter_producer, send_to_dead_letter
+from consumer_rt.healthcheck import HEARTBEAT_PATH
 from consumer_rt.storage import connect, insert_transaction
 from consumer_rt.validation import parse_event
 
@@ -57,6 +60,7 @@ def run(
     consumer.subscribe([TOPIC])
     while True:
         msg = consumer.poll(1.0)
+        Path(HEARTBEAT_PATH).touch()
         if msg is None:
             continue
         if msg.error():
@@ -71,6 +75,11 @@ def run(
             logger.info("Progress: %s", counts)
 
 
+def stop_on_sigterm(signum: int, frame: object) -> None:
+    # "docker stop" sends SIGTERM. Turn it into the same clean shutdown as Ctrl+C.
+    raise KeyboardInterrupt
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     bootstrap_servers = os.environ.get("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
@@ -81,10 +90,11 @@ def main() -> None:
     producer = make_dead_letter_producer(bootstrap_servers)
     conn = connect(db_path)
     counts = {"stored": 0, "duplicate": 0, "invalid": 0}
+    signal.signal(signal.SIGTERM, stop_on_sigterm)
     try:
         run(consumer, conn, producer, counts)
     except KeyboardInterrupt:
-        logger.info("Stopping (Ctrl+C)")
+        logger.info("Stopping")
     finally:
         consumer.close()
         conn.close()

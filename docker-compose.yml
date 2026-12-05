@@ -60,5 +60,26 @@ services:
     entrypoint: ["python", "-m", "simulator.replay", "--csv", "/app/data/PS_20174392719_1491204439457_log.csv"]
     # Default options. Anything after "docker compose run simulator" replaces these
     command: ["--rate", "10", "--limit", "1000", "--seed", "42"]
+
+  consumer-rt:
+    build: .
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      SQLITE_PATH: /app/state/realtime.db
+    volumes:
+      # SQLite file survives container restarts. The dashboard will mount the same volume.
+      - sqlite_data:/app/state
+    command: ["python", "-m", "consumer_rt.consumer"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "consumer_rt.healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
 volumes:
   kafka_data:
+  sqlite_data:
