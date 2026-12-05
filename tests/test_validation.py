@@ -45,6 +45,13 @@ def test_json_list_is_rejected():
         parse_event(b"[1, 2, 3]")
 
 
+def test_payload_not_an_object_is_rejected():
+    event = valid_event()
+    event["payload"] = "not a dict"
+    with pytest.raises(ValueError, match="payload is not a JSON object"):
+        parse_event(to_bytes(event))
+
+
 def test_missing_envelope_field_is_rejected():
     event = valid_event()
     del event["event_time"]

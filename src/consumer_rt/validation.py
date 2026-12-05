@@ -41,7 +41,7 @@ def decode_json(raw: bytes) -> dict:
     except ValueError as error:
         raise ValueError(f"not valid JSON: {error}") from error
     if not isinstance(event, dict):
-        raise TypeError("event is not a JSON object")
+        raise ValueError("event is not a JSON object")  # noqa: TRY004
     return event
 
 
@@ -54,7 +54,7 @@ def check_envelope(event: dict) -> None:
     if event["schema_version"] != SCHEMA_VERSION:
         raise ValueError(f"unsupported schema_version: {event['schema_version']}")
     if not isinstance(event["payload"], dict):
-        raise TypeError("payload is not a JSON object")
+        raise ValueError("payload is not a JSON object")  # noqa: TRY004
 
 
 def check_payload(payload: dict) -> None:
