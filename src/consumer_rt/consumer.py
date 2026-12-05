@@ -1,0 +1,88 @@
+"""Realtime consumer: read transaction events, validate, store in SQLite, then commit the offset."""
+
+import logging
+import os
+import sqlite3
+from datetime import UTC, datetime
+
+from confluent_kafka import Consumer, Message
+
+from consumer_rt.storage import connect, insert_transaction
+from consumer_rt.validation import parse_event
+
+TOPIC = "transaction-events"
+GROUP_ID = "consumer-rt"
+PROGRESS_EVERY = 100
+
+logger = logging.getLogger("consumer_rt")
+
+
+def make_consumer(bootstrap_servers: str) -> Consumer:
+    return Consumer(
+        {
+            "bootstrap.servers": bootstrap_servers,
+            "group.id": GROUP_ID,
+            "auto.offset.reset": "earliest",
+            "enable.auto.commit": False,
+        }
+    )
+
+
+def handle_message(conn: sqlite3.Connection, msg: Message) -> str:
+    """Process one message. Returns "stored", "duplicate" or "invalid"."""
+    raw = msg.value() if msg.value() is not None else b""
+    try:
+        event = parse_event(raw)
+    except ValueError as error:
+        logger.error(
+            "Invalid event at %s[%d]@%d: %s", msg.topic(), msg.partition(), msg.offset(), error
+        )
+        return "invalid"
+
+    if insert_transaction(conn, event, datetime.now(UTC).isoformat()):
+        return "stored"
+    logger.info("Duplicate skipped: event_id=%s", event["event_id"])
+    return "duplicate"
+
+
+def run(consumer: Consumer, conn: sqlite3.Connection, counts: dict[str, int]) -> None:
+    consumer.subscribe([TOPIC])
+    while True:
+        msg = consumer.poll(1.0)
+        if msg is None:
+            continue
+        if msg.error():
+            logger.error("Kafka error: %s", msg.error())
+            continue
+
+        result = handle_message(conn, msg)
+        counts[result] += 1
+
+        consumer.commit(message=msg, asynchronous=False)
+
+        if sum(counts.values()) % PROGRESS_EVERY == 0:
+            logger.info("Progress: %s", counts)
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    bootstrap_servers = os.environ.get("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
+    db_path = os.environ.get("SQLITE_PATH", "state/realtime.db")
+    logger.info("Consumer started: kafka=%s group=%s db=%s", bootstrap_servers, GROUP_ID, db_path)
+
+    consumer = make_consumer(bootstrap_servers)
+    conn = connect(db_path)
+    counts = {"stored": 0, "duplicate": 0, "invalid": 0}
+    try:
+        run(consumer, conn, counts)
+    except KeyboardInterrupt:
+        logger.info("Stopping (Ctrl+C)")
+    finally:
+        # close() leaves the consumer group cleanly, so a restart rejoins quickly
+        consumer.close()
+        conn.close()
+        logger.info("Final counts: %s", counts)
+
+
+if __name__ == "__main__":
+    main()
