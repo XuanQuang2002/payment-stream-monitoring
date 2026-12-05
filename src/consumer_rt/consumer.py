@@ -5,8 +5,9 @@ import os
 import sqlite3
 from datetime import UTC, datetime
 
-from confluent_kafka import Consumer, Message
+from confluent_kafka import Consumer, Message, Producer
 
+from consumer_rt.dead_letter import make_dead_letter_producer, send_to_dead_letter
 from consumer_rt.storage import connect, insert_transaction
 from consumer_rt.validation import parse_event
 
@@ -28,15 +29,20 @@ def make_consumer(bootstrap_servers: str) -> Consumer:
     )
 
 
-def handle_message(conn: sqlite3.Connection, msg: Message) -> str:
+def handle_message(conn: sqlite3.Connection, producer: Producer, msg: Message) -> str:
     """Process one message. Returns "stored", "duplicate" or "invalid"."""
     raw = msg.value() if msg.value() is not None else b""
     try:
         event = parse_event(raw)
     except ValueError as error:
         logger.error(
-            "Invalid event at %s[%d]@%d: %s", msg.topic(), msg.partition(), msg.offset(), error
+            "Invalid event at %s[%d]@%d, sent to dead-letter: %s",
+            msg.topic(),
+            msg.partition(),
+            msg.offset(),
+            error,
         )
+        send_to_dead_letter(producer, msg, str(error))
         return "invalid"
 
     if insert_transaction(conn, event, datetime.now(UTC).isoformat()):
@@ -45,7 +51,9 @@ def handle_message(conn: sqlite3.Connection, msg: Message) -> str:
     return "duplicate"
 
 
-def run(consumer: Consumer, conn: sqlite3.Connection, counts: dict[str, int]) -> None:
+def run(
+    consumer: Consumer, conn: sqlite3.Connection, producer: Producer, counts: dict[str, int]
+) -> None:
     consumer.subscribe([TOPIC])
     while True:
         msg = consumer.poll(1.0)
@@ -55,9 +63,8 @@ def run(consumer: Consumer, conn: sqlite3.Connection, counts: dict[str, int]) ->
             logger.error("Kafka error: %s", msg.error())
             continue
 
-        result = handle_message(conn, msg)
+        result = handle_message(conn, producer, msg)
         counts[result] += 1
-
         consumer.commit(message=msg, asynchronous=False)
 
         if sum(counts.values()) % PROGRESS_EVERY == 0:
@@ -71,14 +78,14 @@ def main() -> None:
     logger.info("Consumer started: kafka=%s group=%s db=%s", bootstrap_servers, GROUP_ID, db_path)
 
     consumer = make_consumer(bootstrap_servers)
+    producer = make_dead_letter_producer(bootstrap_servers)
     conn = connect(db_path)
     counts = {"stored": 0, "duplicate": 0, "invalid": 0}
     try:
-        run(consumer, conn, counts)
+        run(consumer, conn, producer, counts)
     except KeyboardInterrupt:
         logger.info("Stopping (Ctrl+C)")
     finally:
-        # close() leaves the consumer group cleanly, so a restart rejoins quickly
         consumer.close()
         conn.close()
         logger.info("Final counts: %s", counts)

@@ -1,4 +1,3 @@
-# Reuse the helpers that build a real simulator event
 from test_validation import to_bytes, valid_event
 
 from consumer_rt.consumer import handle_message
@@ -6,13 +5,17 @@ from consumer_rt.storage import connect
 
 
 class FakeMessage:
-    """Stands in for a Kafka Message, with only the methods handle_message uses."""
+    """Stands in for a Kafka Message, with only the methods our code uses."""
 
-    def __init__(self, value: bytes | None):
+    def __init__(self, value: bytes | None, key: bytes = b"C123"):
         self._value = value
+        self._key = key
 
     def value(self) -> bytes | None:
         return self._value
+
+    def key(self) -> bytes:
+        return self._key
 
     def topic(self) -> str:
         return "transaction-events"
@@ -24,22 +27,48 @@ class FakeMessage:
         return 7
 
 
+class FakeProducer:
+    """Records what would be sent. flush() reports `error` (None means success)."""
+
+    def __init__(self, error: str | None = None):
+        self.error = error
+        self.sent: list[tuple[str, bytes, bytes]] = []
+        self._callbacks = []
+
+    def produce(self, topic: str, key: bytes, value: bytes, on_delivery) -> None:
+        self.sent.append((topic, key, value))
+        self._callbacks.append(on_delivery)
+
+    def flush(self, timeout: float) -> int:
+        for callback in self._callbacks:
+            callback(self.error, None)
+        self._callbacks = []
+        return 0
+
+
 def test_valid_event_is_stored_then_duplicate_is_skipped(tmp_path):
     conn = connect(str(tmp_path / "test.db"))
+    producer = FakeProducer()
     msg = FakeMessage(to_bytes(valid_event()))
 
-    assert handle_message(conn, msg) == "stored"
-    assert handle_message(conn, msg) == "duplicate"
+    assert handle_message(conn, producer, msg) == "stored"
+    assert handle_message(conn, producer, msg) == "duplicate"
+    assert producer.sent == []
 
 
-def test_invalid_event_is_not_stored(tmp_path):
+def test_invalid_event_goes_to_dead_letter_not_sqlite(tmp_path):
     conn = connect(str(tmp_path / "test.db"))
+    producer = FakeProducer()
 
-    assert handle_message(conn, FakeMessage(b"not json")) == "invalid"
+    assert handle_message(conn, producer, FakeMessage(b"not json")) == "invalid"
+
     assert conn.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] == 0
+    topic, key, _ = producer.sent[0]
+    assert topic == "dead-letter-events"
+    assert key == b"C123"
 
 
 def test_empty_message_is_invalid_not_a_crash(tmp_path):
     conn = connect(str(tmp_path / "test.db"))
 
-    assert handle_message(conn, FakeMessage(None)) == "invalid"
+    assert handle_message(conn, FakeProducer(), FakeMessage(None)) == "invalid"
