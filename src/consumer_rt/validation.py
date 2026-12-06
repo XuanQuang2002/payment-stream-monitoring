@@ -5,6 +5,7 @@ The reason goes into the dead-letter message, so it must be readable.
 """
 
 import json
+from datetime import datetime
 
 EVENT_TYPE = "transaction.created"
 SCHEMA_VERSION = 1
@@ -16,6 +17,7 @@ ENVELOPE_FIELDS = [
     "schema_version",
     "payload",
 ]
+TIME_FIELDS = ["event_time", "producer_time"]
 TEXT_FIELDS = ["type", "nameOrig", "nameDest"]
 NUMBER_FIELDS = [
     "step",
@@ -31,6 +33,7 @@ KNOWN_TYPES = {"PAYMENT", "TRANSFER", "CASH_OUT", "DEBIT", "CASH_IN"}
 def parse_event(raw: bytes) -> dict:
     event = decode_json(raw)
     check_envelope(event)
+    check_times(event)
     check_payload(event["payload"])
     return event
 
@@ -75,3 +78,19 @@ def check_payload(payload: dict) -> None:
 def is_number(value: object) -> bool:
     # In Python, True and False count as ints (True == 1), so reject them explicitly
     return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def check_times(event: dict) -> None:
+    for field in TIME_FIELDS:
+        moment = parse_timestamp(field, event[field])
+        if moment.tzinfo is None:
+            raise ValueError(f"{field} has no timezone: {event[field]!r}")
+
+
+def parse_timestamp(field: str, value: object) -> datetime:
+    if not isinstance(value, str):
+        raise ValueError(f"{field} is not text: {value!r}")  # noqa: TRY004 (consumer catches ValueError)
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError as error:
+        raise ValueError(f"{field} is not an ISO timestamp: {value!r}") from error

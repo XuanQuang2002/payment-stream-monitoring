@@ -98,3 +98,17 @@ def test_zero_balance_is_accepted():
     event = valid_event()
     event["payload"]["oldbalanceOrg"] = 0.0
     assert parse_event(to_bytes(event))["payload"]["oldbalanceOrg"] == 0.0
+
+
+def test_bad_producer_time_is_rejected():
+    event = valid_event()
+    event["producer_time"] = "yesterday"
+    with pytest.raises(ValueError, match="producer_time is not an ISO timestamp"):
+        parse_event(to_bytes(event))
+
+
+def test_producer_time_without_timezone_is_rejected():
+    event = valid_event()
+    event["producer_time"] = "2026-12-03T06:51:14"
+    with pytest.raises(ValueError, match="producer_time has no timezone"):
+        parse_event(to_bytes(event))

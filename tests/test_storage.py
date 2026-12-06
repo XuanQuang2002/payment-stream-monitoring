@@ -1,4 +1,6 @@
-from consumer_rt.storage import connect, insert_transaction
+import pytest
+
+from consumer_rt.storage import connect, insert_transaction, window_start
 
 EVENT = {
     "event_id": "abc123",
@@ -53,3 +55,62 @@ def test_fraud_label_is_not_stored(tmp_path):
 
     assert "isFraud" not in columns
     assert "isFlaggedFraud" not in columns
+
+
+def test_window_start_rounds_down_to_the_window():
+    assert window_start("2026-12-03T06:51:14+00:00", 1) == "2026-12-03T06:51:00+00:00"
+    assert window_start("2026-12-03T06:51:14+00:00", 5) == "2026-12-03T06:50:00+00:00"
+    # Another timezone is converted to UTC first, so every event uses the same clock
+    assert window_start("2026-12-03T13:51:14+07:00", 1) == "2026-12-03T06:51:00+00:00"
+
+
+def test_new_event_updates_windows_and_accounts(tmp_path):
+    conn = connect(str(tmp_path / "test.db"))
+
+    insert_transaction(conn, EVENT, PROCESSED_AT)
+
+    windows = conn.execute(
+        "SELECT window_minutes, window_start, type, tx_count, total_amount"
+        " FROM window_stats ORDER BY window_minutes"
+    ).fetchall()
+    assert windows == [
+        (1, "2026-12-03T06:51:00+00:00", "PAYMENT", 1, 9839.64),
+        (5, "2026-12-03T06:50:00+00:00", "PAYMENT", 1, 9839.64),
+    ]
+    accounts = conn.execute(
+        "SELECT account, role, tx_count, total_amount FROM account_totals ORDER BY role"
+    ).fetchall()
+    assert accounts == [
+        ("M1979787155", "received", 1, 9839.64),
+        ("C1231006815", "sent", 1, 9839.64),
+    ]
+
+
+def test_duplicate_does_not_change_the_summaries(tmp_path):
+    conn = connect(str(tmp_path / "test.db"))
+
+    insert_transaction(conn, EVENT, PROCESSED_AT)
+    insert_transaction(conn, EVENT, PROCESSED_AT)
+
+    window_counts = [row[0] for row in conn.execute("SELECT tx_count FROM window_stats")]
+    account_counts = [row[0] for row in conn.execute("SELECT tx_count FROM account_totals")]
+    assert window_counts == [1, 1]
+    assert account_counts == [1, 1]
+
+
+def test_two_events_in_the_same_window_add_up(tmp_path):
+    conn = connect(str(tmp_path / "test.db"))
+    second = {**EVENT, "event_id": "def456"}
+
+    insert_transaction(conn, EVENT, PROCESSED_AT)
+    insert_transaction(conn, second, PROCESSED_AT)
+
+    row = conn.execute(
+        "SELECT tx_count, total_amount FROM window_stats WHERE window_minutes = 1"
+    ).fetchone()
+    assert row[0] == 2
+    assert row[1] == pytest.approx(2 * 9839.64)
+    received = conn.execute(
+        "SELECT tx_count FROM account_totals WHERE role = 'received'"
+    ).fetchone()
+    assert received == (2,)

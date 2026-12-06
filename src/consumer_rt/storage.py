@@ -1,7 +1,14 @@
-"""SQLite storage for the realtime consumer. Writes are idempotent by event_id."""
+"""SQLite storage for the realtime consumer.
+
+Each new event is stored and added to the summary tables in one transaction.
+A duplicate event is skipped and does not change the summaries.
+"""
 
 import sqlite3
+from datetime import UTC, datetime
 from pathlib import Path
+
+WINDOW_SIZES_MINUTES = [1, 5]
 
 CREATE_TRANSACTIONS = """
 CREATE TABLE IF NOT EXISTS transactions (
@@ -21,7 +28,29 @@ CREATE TABLE IF NOT EXISTS transactions (
 )
 """
 
-# OR IGNORE: if this event_id is already stored, skip the row instead of failing
+CREATE_WINDOW_STATS = """
+CREATE TABLE IF NOT EXISTS window_stats (
+    window_minutes  INTEGER NOT NULL,
+    window_start    TEXT NOT NULL,
+    type            TEXT NOT NULL,
+    tx_count        INTEGER NOT NULL,
+    total_amount    REAL NOT NULL,
+    PRIMARY KEY (window_minutes, window_start, type)
+)
+"""
+
+# Running totals per account. role is "sent" (nameOrig) or "received" (nameDest)
+CREATE_ACCOUNT_TOTALS = """
+CREATE TABLE IF NOT EXISTS account_totals (
+    account       TEXT NOT NULL,
+    role          TEXT NOT NULL,
+    tx_count      INTEGER NOT NULL,
+    total_amount  REAL NOT NULL,
+    last_seen     TEXT NOT NULL,
+    PRIMARY KEY (account, role)
+)
+"""
+
 INSERT_TRANSACTION = """
 INSERT OR IGNORE INTO transactions (
     event_id, event_time, producer_time, processed_at,
@@ -34,19 +63,47 @@ INSERT OR IGNORE INTO transactions (
 )
 """
 
+UPSERT_WINDOW = """
+INSERT INTO window_stats (window_minutes, window_start, type, tx_count, total_amount)
+VALUES (:window_minutes, :window_start, :type, 1, :amount)
+ON CONFLICT (window_minutes, window_start, type) DO UPDATE SET
+    tx_count = tx_count + 1,
+    total_amount = total_amount + excluded.total_amount
+"""
+
+UPSERT_ACCOUNT = """
+INSERT INTO account_totals (account, role, tx_count, total_amount, last_seen)
+VALUES (:account, :role, 1, :amount, :seen)
+ON CONFLICT (account, role) DO UPDATE SET
+    tx_count = tx_count + 1,
+    total_amount = total_amount + excluded.total_amount,
+    last_seen = max(last_seen, excluded.last_seen)
+"""
+
 
 def connect(db_path: str) -> sqlite3.Connection:
     Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path)
     conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute(CREATE_TRANSACTIONS)
+    for statement in (CREATE_TRANSACTIONS, CREATE_WINDOW_STATS, CREATE_ACCOUNT_TOTALS):
+        conn.execute(statement)
     return conn
 
 
-def insert_transaction(conn: sqlite3.Connection, event: dict, processed_at: str) -> bool:
-    """Store one valid event. Returns True if it was new, False if it was a duplicate."""
+def to_utc(timestamp: str) -> datetime:
+    return datetime.fromisoformat(timestamp).astimezone(UTC)
+
+
+def window_start(timestamp: str, minutes: int) -> str:
+    """Start of the tumbling window that contains this time, e.g. 06:51:14 -> 06:50:00 for 5 minutes."""
+    moment = to_utc(timestamp)
+    start_minute = moment.minute - moment.minute % minutes
+    return moment.replace(minute=start_minute, second=0, microsecond=0).isoformat()
+
+
+def transaction_values(event: dict, processed_at: str) -> dict:
     payload = event["payload"]
-    values = {
+    return {
         "event_id": event["event_id"],
         "event_time": event["event_time"],
         "producer_time": event["producer_time"],
@@ -61,6 +118,35 @@ def insert_transaction(conn: sqlite3.Connection, event: dict, processed_at: str)
         "oldbalanceDest": payload["oldbalanceDest"],
         "newbalanceDest": payload["newbalanceDest"],
     }
+
+
+def update_windows(conn: sqlite3.Connection, values: dict) -> None:
+    for minutes in WINDOW_SIZES_MINUTES:
+        window = {
+            "window_minutes": minutes,
+            "window_start": window_start(values["producer_time"], minutes),
+            "type": values["type"],
+            "amount": values["amount"],
+        }
+        conn.execute(UPSERT_WINDOW, window)
+
+
+def update_accounts(conn: sqlite3.Connection, values: dict) -> None:
+    seen = to_utc(values["producer_time"]).isoformat()
+    for role, account in [("sent", values["nameOrig"]), ("received", values["nameDest"])]:
+        conn.execute(
+            UPSERT_ACCOUNT,
+            {"account": account, "role": role, "amount": values["amount"], "seen": seen},
+        )
+
+
+def insert_transaction(conn: sqlite3.Connection, event: dict, processed_at: str) -> bool:
+    """Store one valid event and update the summaries. Returns True if new, False if duplicate."""
+    values = transaction_values(event, processed_at)
     with conn:
         cursor = conn.execute(INSERT_TRANSACTION, values)
-    return cursor.rowcount == 1
+        is_new = cursor.rowcount == 1
+        if is_new:
+            update_windows(conn, values)
+            update_accounts(conn, values)
+    return is_new
