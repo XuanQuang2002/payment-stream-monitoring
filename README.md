@@ -10,10 +10,11 @@ Course project P3, BK Fintech Data Engineer, Module 3.
 |---|---|
 | Kafka (KRaft, no ZooKeeper) with topics created at startup | Done |
 | Replay simulator (`--rate`, `--limit`, `--seed`) | Done |
-| Realtime consumer: validation, idempotent SQLite writes, manual offset commit | Done (runs locally) |
-| Dead-letter flow for bad events | In progress |
+| Realtime consumer: validation, idempotent SQLite writes, manual offset commit | Done (runs in Docker) |
+| Dead-letter flow for bad events | Done |
+| SeaweedFS (S3) and ClickHouse services with health checks and volumes | Done |
 | KPIs, time windows, alert rules, Streamlit dashboard | Planned (week 2) |
-| Archiver to MinIO, loader to ClickHouse, report queries | Planned (week 2) |
+| Archiver to SeaweedFS, loader to ClickHouse, report queries | Planned (week 2) |
 | Prometheus + Grafana, failure scenario, reliability test | Planned (week 3) |
 
 ## Architecture
@@ -23,7 +24,7 @@ PaySim CSV -> Replay simulator -> Kafka (transaction-events)
                                      |-> Realtime consumer -> SQLite -> Streamlit dashboard
                                      |        |-> Kafka (risk-alerts)
                                      |        |-> Kafka (dead-letter-events) for bad events
-                                     '-> Archiver consumer -> MinIO -> ClickHouse
+                                     '-> Archiver consumer -> SeaweedFS (S3) -> ClickHouse
 Prometheus + Grafana watch Kafka and both consumers.
 ```
 
@@ -52,19 +53,27 @@ data/PS_20174392719_1491204439457_log.csv    (about 470 MB, 6,362,620 rows)
 
 ```bash
 cp .env.example .env
+Open `.env` and replace every `change-me` value with your own. You can generate a secret with
+`openssl rand -hex 20`. `.env` is git-ignored, so the real values never reach the repository.
+Docker Compose stops with an error if one of them is missing.
+
+If a port is already in use on your machine, change it in `.env`: `KAFKA_EXTERNAL_PORT` (default 9092),
+`SEAWEEDFS_S3_PORT` (8333) or `CLICKHOUSE_HTTP_PORT` (8123). For Kafka, use your port wherever this README
+says `localhost:9092`.
 ```
 
 The defaults work. If port 9092 is already in use on your machine, change `KAFKA_EXTERNAL_PORT` in `.env`
 and use that port wherever this README says `localhost:9092`.
 
-**3. Start Kafka**
+**3. Start the services**
 
 ```bash
 docker compose up -d
 docker compose ps -a
 ```
 
-Expected: `kafka` is `Up (healthy)` and `kafka-init` is `Exited (0)` (it created the three topics and stopped).
+Expected: `kafka`, `consumer-rt`, `seaweedfs` and `clickhouse` are `Up (healthy)`, and `kafka-init` is
+`Exited (0)` (it created the three topics and stopped). The first start takes about 30 seconds.
 
 **4. Replay events into Kafka**
 
@@ -108,11 +117,23 @@ docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh \
 
 `LAG` should be 0 on every partition once the consumer has caught up.
 
-**6. Stop**
+**6. Check the storage services**
 
 ```bash
-docker compose down        # stops containers, keeps Kafka data
-docker compose down -v     # also deletes the Kafka volume (all events are lost)
+set -a; source .env; set +a      # load .env into this terminal
+
+curl -s http://localhost:8123/ping
+curl -s -u "$CLICKHOUSE_USER:$CLICKHOUSE_PASSWORD" http://localhost:8123/ --data-binary 'SHOW DATABASES'
+```
+
+Expected: `Ok.`, then a list that includes `paysim`. SeaweedFS is checked by its health check in
+`docker compose ps`. The archiver (week 2) creates the `raw-events` bucket when it starts.
+
+**7. Stop**
+
+```bash
+docker compose down        # stops containers, keeps all data
+docker compose down -v     # also deletes all volumes: Kafka events, SQLite, SeaweedFS files, ClickHouse tables
 ```
 
 ## Design notes
@@ -130,6 +151,11 @@ docker compose down -v     # also deletes the Kafka volume (all events are lost)
   so a repeated event is skipped instead of counted twice.
 - **The fraud label is not an input.** `isFraud` is never stored on the hot path or used in alert rules.
   It is only used afterwards to compare alerts with the labels.
+- **S3 store: SeaweedFS instead of MinIO.** MinIO is no longer published as a public container image, so
+  SeaweedFS is used as the S3-compatible store. The Python code talks only the S3 API (boto3 with
+  `endpoint_url`), so moving to another S3 store or to AWS S3 is a configuration change.
+- **Only the needed ports are published.** ClickHouse publishes HTTP (8123), not its native port (9000).
+  Services reach each other by service name on the Compose network.
 
 ## Tests and lint
 
@@ -145,6 +171,6 @@ ruff check . && ruff format --check .
 src/simulator/     replay script (PaySim CSV to Kafka)
 src/consumer_rt/   realtime consumer: validation, SQLite storage
 tests/             unit tests
-docker-compose.yml Kafka, topic init, simulator
+docker-compose.yml Kafka, topic init, simulator, consumer, SeaweedFS, ClickHouse
 Dockerfile         shared image for the Python services
 ```

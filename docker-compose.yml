@@ -80,6 +80,63 @@ services:
       retries: 3
       start_period: 20s
     restart: unless-stopped
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.56
+    # Call "weed" directly, so the flags below are exactly what runs
+    entrypoint: ["weed"]
+    command:
+      - -logtostderr=true
+      - server
+      - -dir=/data
+      - -ip=seaweedfs
+      - -ip.bind=0.0.0.0
+      - -s3
+      - -master.volumeSizeLimitMB=1024
+    ports:
+      - "${SEAWEEDFS_S3_PORT:-8333}:8333"
+    environment:
+      # SeaweedFS reads these standard AWS names to create its admin S3 user
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY in .env}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
+    volumes:
+      - seaweedfs_data:/data
+    healthcheck:
+      # Any HTTP answer (even 403) means the S3 gateway is up; "connection refused" means it is not
+      test: ["CMD-SHELL", "curl -s -o /dev/null http://localhost:8333/"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8
+    ports:
+      # Only the HTTP port. The native port 9000 stays inside the Docker network.
+      - "${CLICKHOUSE_HTTP_PORT:-8123}:8123"
+    environment:
+      CLICKHOUSE_DB: ${CLICKHOUSE_DATABASE:?set CLICKHOUSE_DATABASE in .env}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:?set CLICKHOUSE_USER in .env}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?set CLICKHOUSE_PASSWORD in .env}
+    ulimits:
+      # ClickHouse opens many files at once; this is the limit its docs recommend
+      nofile:
+        soft: 262144
+        hard: 262144
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+    healthcheck:
+      # /ping needs no login and answers "Ok." once the server accepts queries
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:8123/ping || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+
 volumes:
   kafka_data:
   sqlite_data:
+  seaweedfs_data:
+  clickhouse_data:
