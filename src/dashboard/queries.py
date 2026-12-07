@@ -53,9 +53,9 @@ FROM alerts ORDER BY alert_time DESC LIMIT ?
 
 
 def connect_read_only(db_path: str) -> sqlite3.Connection:
-    # mode=ro: SQLite refuses any write from the dashboard. WAL mode still lets it read
-    # the last committed data while the consumer is writing.
-    return sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    conn = sqlite3.connect(f"file:{db_path}?mode=rw", uri=True)
+    conn.execute("PRAGMA query_only = ON")
+    return conn
 
 
 def headline_numbers(conn: sqlite3.Connection) -> dict:

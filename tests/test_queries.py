@@ -1,4 +1,5 @@
 import sqlite3
+from pathlib import Path
 
 import pytest
 from test_storage import EVENT, PROCESSED_AT
@@ -107,3 +108,19 @@ def test_alert_counts_by_rule_and_per_minute(tmp_path):
     per_minute = alerts_per_minute(conn, limit=60)
     assert per_minute.index.tolist() == ["2026-12-03T06:51"]
     assert per_minute["large_amount"].tolist() == [1]
+
+
+def test_reads_a_wal_database_without_its_side_files(tmp_path):
+    """Like a backup copy, or a database whose writer has stopped: no -wal or -shm file next to it."""
+    db_path = tmp_path / "test.db"
+    writer = connect(str(db_path))
+    insert_transaction(writer, make_event("a"), PROCESSED_AT)
+    # Move everything from the -wal file into the main file, so deleting the side files loses nothing
+    writer.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    writer.close()
+    for suffix in ("-wal", "-shm"):
+        Path(f"{db_path}{suffix}").unlink(missing_ok=True)
+
+    conn = connect_read_only(str(db_path))
+
+    assert headline_numbers(conn)["transactions"] == 1
