@@ -1,14 +1,22 @@
-from consumer_rt.rules import LARGE_AMOUNT_BY_TYPE, has_balance_mismatch, is_large_amount
+from consumer_rt.rules import (
+    LARGE_AMOUNT_BY_TYPE,
+    find_alerts,
+    has_balance_mismatch,
+    is_large_amount,
+)
 from consumer_rt.validation import KNOWN_TYPES
 
 
 def payment(**changes: object) -> dict:
     """The first PaySim row, whose balances add up. Each test changes only what it needs."""
     payload = {
+        "step": 1,
         "type": "PAYMENT",
         "amount": 9839.64,
+        "nameOrig": "C1231006815",
         "oldbalanceOrg": 170136.0,
         "newbalanceOrig": 160296.36,
+        "nameDest": "M1979787155",
     }
     payload.update(changes)
     return payload
@@ -45,3 +53,21 @@ def test_known_paysim_artefacts_are_not_a_mismatch():
     clipped = payment(amount=500.0, oldbalanceOrg=200.0, newbalanceOrig=0.0)
     assert has_balance_mismatch(both_zero) is False
     assert has_balance_mismatch(clipped) is False
+
+
+def test_find_alerts_lists_every_rule_that_fires():
+    risky = payment(amount=60_000.0, newbalanceOrig=170136.0)
+
+    alerts = find_alerts(risky, receiver_count=10)
+
+    assert [(alert["rule"], alert["account"]) for alert in alerts] == [
+        ("large_amount", "C1231006815"),
+        ("balance_mismatch", "C1231006815"),
+        ("velocity", "M1979787155"),
+    ]
+
+
+def test_velocity_fires_only_when_the_count_reaches_the_threshold():
+    assert find_alerts(payment(), receiver_count=9) == []
+    assert find_alerts(payment(), receiver_count=11) == []
+    assert [alert["rule"] for alert in find_alerts(payment(), receiver_count=10)] == ["velocity"]

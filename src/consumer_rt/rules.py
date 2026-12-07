@@ -12,6 +12,7 @@ LARGE_AMOUNT_BY_TYPE = {
     "TRANSFER": 10_000_000,
 }
 BALANCE_TOLERANCE = 0.01
+VELOCITY_THRESHOLD = 10
 
 
 def is_large_amount(payload: dict) -> bool:
@@ -32,3 +33,25 @@ def has_balance_mismatch(payload: dict) -> bool:
     balance_not_tracked = old == 0 and new == 0
     clipped_to_zero = new == 0 and payload["amount"] > old
     return not (balance_not_tracked or clipped_to_zero)
+
+
+def find_alerts(payload: dict, receiver_count: int) -> list[dict]:
+    """Every rule this transaction breaks, as {"rule", "account", "reason"}.
+
+    receiver_count is how many transactions the receiver has had in this step, this one included.
+    """
+    alerts = []
+    if is_large_amount(payload):
+        limit = LARGE_AMOUNT_BY_TYPE[payload["type"]]
+        reason = f"{payload['type']} amount {payload['amount']:,.2f} >= {limit:,}"
+        alerts.append({"rule": "large_amount", "account": payload["nameOrig"], "reason": reason})
+    if has_balance_mismatch(payload):
+        expected = expected_new_balance(payload)
+        reason = f"new balance {payload['newbalanceOrig']:,.2f}, expected {expected:,.2f}"
+        alerts.append(
+            {"rule": "balance_mismatch", "account": payload["nameOrig"], "reason": reason}
+        )
+    if receiver_count == VELOCITY_THRESHOLD:
+        reason = f"{receiver_count} transactions to this receiver in step {payload['step']}"
+        alerts.append({"rule": "velocity", "account": payload["nameDest"], "reason": reason})
+    return alerts

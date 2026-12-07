@@ -1,6 +1,6 @@
 import pytest
 
-from consumer_rt.storage import connect, insert_transaction, window_start
+from consumer_rt.storage import connect, insert_transaction, make_alert_id, window_start
 
 EVENT = {
     "event_id": "abc123",
@@ -114,3 +114,50 @@ def test_two_events_in_the_same_window_add_up(tmp_path):
         "SELECT tx_count FROM account_totals WHERE role = 'received'"
     ).fetchone()
     assert received == (2,)
+
+
+def event_number(number: int) -> dict:
+    """A copy of EVENT with its own event_id: same receiver, same step."""
+    return {**EVENT, "event_id": f"event-{number}"}
+
+
+def test_tenth_transaction_to_a_receiver_raises_one_velocity_alert(tmp_path):
+    conn = connect(str(tmp_path / "test.db"))
+
+    for number in range(11):
+        insert_transaction(conn, event_number(number), PROCESSED_AT)
+
+    alerts = conn.execute("SELECT rule, account, event_id FROM alerts").fetchall()
+    assert alerts == [("velocity", "M1979787155", "event-9")]
+    count = conn.execute("SELECT tx_count FROM receiver_step_counts").fetchone()
+    assert count == (11,)
+
+
+def test_duplicates_do_not_move_the_velocity_count(tmp_path):
+    conn = connect(str(tmp_path / "test.db"))
+
+    for number in range(9):
+        insert_transaction(conn, event_number(number), PROCESSED_AT)
+    for _ in range(5):
+        insert_transaction(conn, event_number(0), PROCESSED_AT)
+
+    count = conn.execute("SELECT tx_count FROM receiver_step_counts").fetchone()
+    assert count == (9,)
+    assert conn.execute("SELECT COUNT(*) FROM alerts").fetchone() == (0,)
+
+
+def test_alert_is_stored_with_a_stable_id(tmp_path):
+    conn = connect(str(tmp_path / "test.db"))
+    # 60,000 is large for a payment; the balances still add up, so only one rule fires
+    payload = {**EVENT["payload"], "amount": 60_000.0, "newbalanceOrig": 110136.0}
+    big = {**EVENT, "event_id": "big", "payload": payload}
+
+    insert_transaction(conn, big, PROCESSED_AT)
+
+    row = conn.execute("SELECT alert_id, rule, account, alert_time FROM alerts").fetchone()
+    assert row == (
+        make_alert_id("large_amount", "big"),
+        "large_amount",
+        "C1231006815",
+        "2026-12-03T06:51:14+00:00",
+    )
