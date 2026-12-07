@@ -76,6 +76,8 @@ CREATE TABLE IF NOT EXISTS alerts (
 )
 """
 
+CREATE_ALERTS_INDEX = "CREATE INDEX IF NOT EXISTS alerts_by_event ON alerts (event_id)"
+
 INSERT_TRANSACTION = """
 INSERT OR IGNORE INTO transactions (
     event_id, event_time, producer_time, processed_at,
@@ -118,19 +120,25 @@ INSERT OR IGNORE INTO alerts (alert_id, rule, event_id, account, step, amount, a
 VALUES (:alert_id, :rule, :event_id, :account, :step, :amount, :alert_time, :reason)
 """
 
+SELECT_ALERTS = """
+SELECT alert_id, rule, event_id, account, step, amount, alert_time, reason
+FROM alerts WHERE event_id = ? ORDER BY rule
+"""
+
 
 def connect(db_path: str) -> sqlite3.Connection:
     Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path)
     conn.execute("PRAGMA journal_mode=WAL")
-    tables = (
+    statements = (
         CREATE_TRANSACTIONS,
         CREATE_WINDOW_STATS,
         CREATE_ACCOUNT_TOTALS,
         CREATE_RECEIVER_STEP_COUNTS,
         CREATE_ALERTS,
+        CREATE_ALERTS_INDEX,
     )
-    for statement in tables:
+    for statement in statements:
         conn.execute(statement)
     return conn
 
@@ -222,3 +230,10 @@ def insert_transaction(conn: sqlite3.Connection, event: dict, processed_at: str)
             receiver_count = update_receiver_count(conn, values)
             save_alerts(conn, values, receiver_count)
     return is_new
+
+
+def load_alerts(conn: sqlite3.Connection, event_id: str) -> list[dict]:
+    """The stored alerts of one event, as dicts with the column names as keys."""
+    cursor = conn.execute(SELECT_ALERTS, (event_id,))
+    columns = [description[0] for description in cursor.description]
+    return [dict(zip(columns, row, strict=True)) for row in cursor.fetchall()]

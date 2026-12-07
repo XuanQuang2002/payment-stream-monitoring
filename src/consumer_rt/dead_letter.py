@@ -3,7 +3,9 @@
 import json
 from datetime import UTC, datetime
 
-from confluent_kafka import KafkaError, Message, Producer
+from confluent_kafka import Message, Producer
+
+from consumer_rt.delivery import produce_and_wait
 
 DEAD_LETTER_TOPIC = "dead-letter-events"
 
@@ -27,19 +29,6 @@ def build_dead_letter(msg: Message, reason: str, failed_at: str) -> dict:
 
 def send_to_dead_letter(producer: Producer, msg: Message, reason: str) -> None:
     """Send one dead-letter message and wait for the broker. Raises if it was not stored."""
-    delivery_errors: list[KafkaError] = []
-
-    def on_delivery(err: KafkaError | None, _msg: Message) -> None:
-        if err is not None:
-            delivery_errors.append(err)
-
     dead_letter = build_dead_letter(msg, reason, datetime.now(UTC).isoformat())
-    producer.produce(
-        DEAD_LETTER_TOPIC,
-        key=msg.key(),
-        value=json.dumps(dead_letter).encode("utf-8"),
-        on_delivery=on_delivery,
-    )
-    not_delivered = producer.flush(10)
-    if not_delivered or delivery_errors:
-        raise RuntimeError(f"dead-letter write failed: {delivery_errors or 'timeout'}")
+    value = json.dumps(dead_letter).encode("utf-8")
+    produce_and_wait(producer, DEAD_LETTER_TOPIC, [(msg.key(), value)], "dead-letter")

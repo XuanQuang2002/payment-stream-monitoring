@@ -9,9 +9,11 @@ from pathlib import Path
 
 from confluent_kafka import Consumer, Message, Producer
 
-from consumer_rt.dead_letter import make_dead_letter_producer, send_to_dead_letter
+from consumer_rt.alerts import publish_alerts
+from consumer_rt.dead_letter import send_to_dead_letter
+from consumer_rt.delivery import make_producer
 from consumer_rt.healthcheck import HEARTBEAT_PATH
-from consumer_rt.storage import connect, insert_transaction
+from consumer_rt.storage import connect, insert_transaction, load_alerts
 from consumer_rt.validation import parse_event
 
 TOPIC = "transaction-events"
@@ -32,6 +34,17 @@ def make_consumer(bootstrap_servers: str) -> Consumer:
     )
 
 
+def store_and_alert(conn: sqlite3.Connection, producer: Producer, event: dict) -> bool:
+    """Store the event, then publish its alerts. Returns True if the event was new."""
+    is_new = insert_transaction(conn, event, datetime.now(UTC).isoformat())
+    alerts = load_alerts(conn, event["event_id"])
+    publish_alerts(producer, alerts)
+    if is_new:
+        for alert in alerts:
+            logger.warning("Alert %s on %s: %s", alert["rule"], alert["account"], alert["reason"])
+    return is_new
+
+
 def handle_message(conn: sqlite3.Connection, producer: Producer, msg: Message) -> str:
     """Process one message. Returns "stored", "duplicate" or "invalid"."""
     raw = msg.value() if msg.value() is not None else b""
@@ -48,7 +61,7 @@ def handle_message(conn: sqlite3.Connection, producer: Producer, msg: Message) -
         send_to_dead_letter(producer, msg, str(error))
         return "invalid"
 
-    if insert_transaction(conn, event, datetime.now(UTC).isoformat()):
+    if store_and_alert(conn, producer, event):
         return "stored"
     logger.info("Duplicate skipped: event_id=%s", event["event_id"])
     return "duplicate"
@@ -76,7 +89,6 @@ def run(
 
 
 def stop_on_sigterm(signum: int, frame: object) -> None:
-    # "docker stop" sends SIGTERM. Turn it into the same clean shutdown as Ctrl+C.
     raise KeyboardInterrupt
 
 
@@ -87,7 +99,7 @@ def main() -> None:
     logger.info("Consumer started: kafka=%s group=%s db=%s", bootstrap_servers, GROUP_ID, db_path)
 
     consumer = make_consumer(bootstrap_servers)
-    producer = make_dead_letter_producer(bootstrap_servers)
+    producer = make_producer(bootstrap_servers)
     conn = connect(db_path)
     counts = {"stored": 0, "duplicate": 0, "invalid": 0}
     signal.signal(signal.SIGTERM, stop_on_sigterm)
