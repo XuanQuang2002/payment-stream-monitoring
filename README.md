@@ -13,7 +13,9 @@ Course project P3, BK Fintech Data Engineer, Module 3.
 | Realtime consumer: validation, idempotent SQLite writes, manual offset commit | Done (runs in Docker) |
 | Dead-letter flow for bad events | Done |
 | SeaweedFS (S3) and ClickHouse services with health checks and volumes | Done |
-| KPIs, time windows, alert rules, Streamlit dashboard | Planned (week 2) |
+| Realtime KPIs: 1- and 5-minute tumbling windows, share by type, running totals per account | Done |
+| Alert rules (large amount, balance mismatch, velocity) stored in SQLite and published to `risk-alerts` | Done |
+| Streamlit dashboard (4 KPIs, 3 charts, alert tables) | Done |
 | Archiver to SeaweedFS, loader to ClickHouse, report queries | Planned (week 2) |
 | Prometheus + Grafana, failure scenario, reliability test | Planned (week 3) |
 
@@ -72,7 +74,7 @@ docker compose up -d
 docker compose ps -a
 ```
 
-Expected: `kafka`, `consumer-rt`, `seaweedfs` and `clickhouse` are `Up (healthy)`, and `kafka-init` is
+Expected: `kafka`, `consumer-rt`, `dashboard`, `seaweedfs` and `clickhouse` are `Up (healthy)`, and `kafka-init` is
 `Exited (0)` (it created the three topics and stopped). The first start takes about 30 seconds.
 
 **4. Replay events into Kafka**
@@ -117,7 +119,17 @@ docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh \
 
 `LAG` should be 0 on every partition once the consumer has caught up.
 
-**6. Check the storage services**
+**6. Open the dashboard**
+
+Open http://localhost:8501. It refreshes every 5 seconds. Replay more rows to watch it update:
+
+```bash
+docker compose run --rm simulator --rate 50 --limit 3000
+```
+
+The dashboard reads SQLite only. It keeps showing the last committed numbers if the consumer is stopped.
+
+**7. Check the storage services**
 
 ```bash
 set -a; source .env; set +a      # load .env into this terminal
@@ -129,7 +141,7 @@ curl -s -u "$CLICKHOUSE_USER:$CLICKHOUSE_PASSWORD" http://localhost:8123/ --data
 Expected: `Ok.`, then a list that includes `paysim`. SeaweedFS is checked by its health check in
 `docker compose ps`. The archiver (week 2) creates the `raw-events` bucket when it starts.
 
-**7. Stop**
+**8. Stop**
 
 ```bash
 docker compose down        # stops containers, keeps all data
@@ -156,6 +168,17 @@ docker compose down -v     # also deletes all volumes: Kafka events, SQLite, Sea
   `endpoint_url`), so moving to another S3 store or to AWS S3 is a configuration change.
 - **Only the needed ports are published.** ClickHouse publishes HTTP (8123), not its native port (9000).
   Services reach each other by service name on the Compose network.
+  - **Windows and state.** 1- and 5-minute tumbling windows on `producer_time`, and running totals per account
+  (`sent` and `received`). They are updated in the same SQLite transaction as the insert, and only for new
+  events, so a redelivered event can never be counted twice.
+- **Alert rules (no `isFraud` input).** Thresholds come from a data check over all 6,362,620 rows:
+  `large_amount` is the p99 amount per type, `balance_mismatch` excludes two known PaySim patterns (both
+  balances zero, balance clipped to zero), and `velocity` fires once when a receiver reaches 10 transactions
+  in one `step` (logical hour), so the same replay gives the same alerts at any rate.
+- **Alerts are at-least-once.** Alerts are written to SQLite in the event's transaction (an outbox), then
+  published to `risk-alerts`. A redelivered event publishes its stored alerts again, so none is lost; every
+  copy has the same `alert_id = sha256(rule:event_id)`.
+- **The dashboard cannot write.** It opens SQLite with `PRAGMA query_only = ON` and needs no `depends_on`.s
 
 ## Tests and lint
 
@@ -171,6 +194,7 @@ ruff check . && ruff format --check .
 src/simulator/     replay script (PaySim CSV to Kafka)
 src/consumer_rt/   realtime consumer: validation, SQLite storage
 tests/             unit tests
-docker-compose.yml Kafka, topic init, simulator, consumer, SeaweedFS, ClickHouse
+src/dashboard/     Streamlit dashboard (read-only queries on SQLite)
+docker-compose.yml Kafka, topic init, simulator, consumer, dashboard, SeaweedFS, ClickHouse
 Dockerfile         shared image for the Python services
 ```

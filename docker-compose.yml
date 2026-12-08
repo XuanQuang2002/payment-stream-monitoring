@@ -135,6 +135,35 @@ services:
       start_period: 20s
     restart: unless-stopped
 
+  dashboard:
+    build: .
+    # No depends_on: without the database it shows "Waiting...", and it keeps showing
+    # the last committed numbers while the consumer is stopped
+    environment:
+      SQLITE_PATH: /app/state/realtime.db
+    volumes:
+      # Same volume as the consumer. Writes are refused in code (PRAGMA query_only), not with :ro,
+      # because a WAL reader may need to create the -shm file
+      - sqlite_data:/app/state
+    ports:
+      - "${DASHBOARD_PORT:-8501}:8501"
+    command:
+      - streamlit
+      - run
+      - src/dashboard/app.py
+      - --server.address=0.0.0.0
+      - --server.port=8501
+      - --server.headless=true
+      - --browser.gatherUsageStats=false
+    healthcheck:
+      # Streamlit's built-in health URL. urlopen raises (exit 1) if there is no answer or no 200
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
+
 volumes:
   kafka_data:
   sqlite_data:
