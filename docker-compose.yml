@@ -164,6 +164,29 @@ services:
       start_period: 20s
     restart: unless-stopped
 
+  archiver:
+    build: .
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      # ensure_bucket runs at startup, so the S3 gateway must already answer
+      seaweedfs:
+        condition: service_healthy
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      S3_ENDPOINT: http://seaweedfs:8333
+      S3_BUCKET: raw-events
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY in .env}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
+    # No volume: offsets live in Kafka and files in SeaweedFS, so the container holds no state
+    command: ["python", "-m", "archiver.archiver"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "common.healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
 volumes:
   kafka_data:
   sqlite_data:
