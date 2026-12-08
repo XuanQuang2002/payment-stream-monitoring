@@ -9,10 +9,10 @@ from pathlib import Path
 
 from confluent_kafka import Consumer, Message, Producer
 
+from common.healthcheck import HEARTBEAT_PATH
 from consumer_rt.alerts import publish_alerts
 from consumer_rt.dead_letter import send_to_dead_letter
 from consumer_rt.delivery import make_producer
-from consumer_rt.healthcheck import HEARTBEAT_PATH
 from consumer_rt.storage import connect, insert_transaction, load_alerts
 from consumer_rt.validation import parse_event
 

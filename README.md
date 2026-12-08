@@ -192,6 +192,7 @@ ruff check . && ruff format --check .
 
 ```
 src/simulator/     replay script (PaySim CSV to Kafka)
+src/common/        shared code: heartbeat health check for the consumers
 src/consumer_rt/   realtime consumer: validation, SQLite storage
 tests/             unit tests
 src/dashboard/     Streamlit dashboard (read-only queries on SQLite)

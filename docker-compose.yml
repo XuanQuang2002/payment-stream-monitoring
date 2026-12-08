@@ -74,7 +74,7 @@ services:
       - sqlite_data:/app/state
     command: ["python", "-m", "consumer_rt.consumer"]
     healthcheck:
-      test: ["CMD", "python", "-m", "consumer_rt.healthcheck"]
+      test: ["CMD", "python", "-m", "common.healthcheck"]
       interval: 10s
       timeout: 5s
       retries: 3

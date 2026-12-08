@@ -1,6 +1,6 @@
 import os
 
-from consumer_rt.healthcheck import is_healthy
+from common.healthcheck import is_healthy
 
 
 def test_missing_heartbeat_is_unhealthy(tmp_path):

@@ -1,10 +1,10 @@
-"""Docker health check: healthy if the consumer loop touched the heartbeat file recently."""
+"""Docker health check: healthy if the service loop touched the heartbeat file recently."""
 
 import os
 import sys
 import time
 
-HEARTBEAT_PATH = os.environ.get("HEARTBEAT_PATH", "/tmp/consumer-rt-heartbeat")
+HEARTBEAT_PATH = os.environ.get("HEARTBEAT_PATH", "/tmp/heartbeat")
 MAX_AGE_SECONDS = 30
 
 
