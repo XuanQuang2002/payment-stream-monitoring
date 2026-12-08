@@ -29,6 +29,9 @@ class FakeMessage:
     def offset(self) -> int:
         return 7
 
+    def error(self) -> None:
+        return None
+
 
 class FakeProducer:
     """Records what would be sent. flush() reports `error` (None means success)."""
