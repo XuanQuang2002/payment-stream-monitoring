@@ -18,7 +18,7 @@ Course project P3, BK Fintech Data Engineer, Module 3.
 | Streamlit dashboard (4 KPIs, 3 charts, alert tables) | Done |
 | Archiver: raw events to SeaweedFS in micro-batches (`date=`/`event_type=` folders) | Done (runs in Docker) |
 | Loader: lake files into ClickHouse bronze (`raw_events`) and deduplicated silver (`transactions`) | Done (runs in Docker) |
-| ClickHouse report queries | Planned (week 2) |
+| ClickHouse report queries (5, in sql/) | Done |
 | Prometheus + Grafana, failure scenario, reliability test | Planned (week 3) |
 
 ## Architecture
@@ -243,6 +243,30 @@ docker compose down -v     # also deletes all volumes: Kafka events, SQLite, Sea
   copy has the same `alert_id = sha256(rule:event_id)`.
 - **The dashboard cannot write.** It opens SQLite with `PRAGMA query_only = ON` and needs no `depends_on`.s
 
+## Report queries (ClickHouse)
+
+Five queries in `sql/` run on the deduplicated history (`transactions FINAL`) and the `alerts` view:
+
+| File | Question |
+|---|---|
+| `01_amount_by_type.sql` | How many transactions and how much money per type, and each type's share |
+| `02_amount_by_step.sql` | Activity per logical hour, with a running total |
+| `03_notable_receivers.sql` | Receivers with the most incoming transactions and their busiest hour |
+| `04_alerts_by_rule_and_step.sql` | Alerts per rule and per step, with totals |
+| `05_alert_fraud_match.sql` | Precision and recall of each rule against `isFraud` (the only place the label is read) |
+
+Run all of them and save the output:
+
+```bash
+mkdir -p docs/evidence
+for f in sql/*.sql; do
+  echo "== $f"
+  docker compose exec -T clickhouse sh -c \
+    'clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --database "$CLICKHOUSE_DB" --format PrettyCompactMonoBlock' \
+    < "$f"
+done | tee docs/evidence/clickhouse_queries.txt
+```
+
 ## Tests and lint
 
 ```bash
@@ -257,6 +281,7 @@ ruff check . && ruff format --check .
 src/simulator/     replay script (PaySim CSV to Kafka)
 src/common/        shared code: heartbeat health check for the consumers
 src/consumer_rt/   realtime consumer: validation, SQLite storage
+sql/               ClickHouse report queries
 tests/             unit tests
 src/dashboard/     Streamlit dashboard (read-only queries on SQLite)
 src/archiver/      raw-event consumer: micro-batches to SeaweedFS (S3)
