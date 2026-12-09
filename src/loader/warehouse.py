@@ -1,7 +1,9 @@
-"""ClickHouse connection and schema: bronze raw_events, silver transactions, and the view between."""
+"""ClickHouse connection and schema: bronze, silver, the view between them, and the alerts view."""
 
 import clickhouse_connect
 from clickhouse_connect.driver.client import Client
+
+from consumer_rt.rules import BALANCE_TOLERANCE, LARGE_AMOUNT_BY_TYPE, VELOCITY_THRESHOLD
 
 COLUMNS = """
     event_id        String,
@@ -41,7 +43,40 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS raw_to_transactions TO transactions
 AS SELECT * FROM raw_events
 """
 
-SCHEMA = [CREATE_RAW_EVENTS, CREATE_TRANSACTIONS, CREATE_RAW_TO_TRANSACTIONS]
+
+def large_amount_map() -> str:
+    """The per-type thresholds from rules.py as a ClickHouse map, e.g. map('CASH_IN', 550000, ...)."""
+    pairs = ", ".join(f"'{type_}', {limit}" for type_, limit in LARGE_AMOUNT_BY_TYPE.items())
+    return f"map({pairs})"
+
+
+CREATE_ALERTS = f"""
+CREATE OR REPLACE VIEW alerts AS
+WITH tx AS (
+    SELECT
+        *,
+        if(type = 'CASH_IN', oldbalanceOrg + amount, oldbalanceOrg - amount) AS expected_balance,
+        -- Arrival order inside each (receiver, step): the 10th one carries the velocity alert
+        row_number() OVER (PARTITION BY nameDest, step ORDER BY producer_time, event_id)
+            AS receiver_count
+    FROM transactions FINAL
+)
+SELECT 'large_amount' AS rule, event_id, nameOrig AS account, step, amount, isFraud
+FROM tx
+WHERE amount >= {large_amount_map()}[type]
+UNION ALL
+SELECT 'balance_mismatch', event_id, nameOrig, step, amount, isFraud
+FROM tx
+WHERE abs(newbalanceOrig - expected_balance) > toDecimal64('{BALANCE_TOLERANCE}', 2)
+  AND NOT (oldbalanceOrg = 0 AND newbalanceOrig = 0)
+  AND NOT (newbalanceOrig = 0 AND amount > oldbalanceOrg)
+UNION ALL
+SELECT 'velocity', event_id, nameDest, step, amount, isFraud
+FROM tx
+WHERE receiver_count = {VELOCITY_THRESHOLD}
+"""
+
+SCHEMA = [CREATE_RAW_EVENTS, CREATE_TRANSACTIONS, CREATE_RAW_TO_TRANSACTIONS, CREATE_ALERTS]
 
 
 def make_client(host: str, port: int, username: str, password: str, database: str) -> Client:
