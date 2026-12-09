@@ -10,6 +10,7 @@ from pathlib import Path
 from confluent_kafka import Consumer, Message, Producer
 
 from common.healthcheck import HEARTBEAT_PATH
+from common.shutdown import stop_on_sigterm
 from consumer_rt.alerts import publish_alerts
 from consumer_rt.dead_letter import send_to_dead_letter
 from consumer_rt.delivery import make_producer
@@ -86,10 +87,6 @@ def run(
 
         if sum(counts.values()) % PROGRESS_EVERY == 0:
             logger.info("Progress: %s", counts)
-
-
-def stop_on_sigterm(signum: int, frame: object) -> None:
-    raise KeyboardInterrupt
 
 
 def main() -> None:

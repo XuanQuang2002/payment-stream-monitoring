@@ -12,7 +12,7 @@ from confluent_kafka import Consumer, Message
 from archiver.batch import build_files, make_record
 from archiver.lake import ensure_bucket, make_s3_client, write_files
 from common.healthcheck import HEARTBEAT_PATH
-from consumer_rt.consumer import stop_on_sigterm
+from common.shutdown import stop_on_sigterm
 from consumer_rt.validation import parse_event
 
 TOPIC = "transaction-events"
