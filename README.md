@@ -23,7 +23,7 @@ Course project P3, BK Fintech Data Engineer, Module 3.
 
 ## Architecture
 
-```
+```mermaid
 PaySim CSV -> Replay simulator -> Kafka (transaction-events)
                                      |-> Realtime consumer -> SQLite -> Streamlit dashboard
                                      |        |-> Kafka (risk-alerts)
