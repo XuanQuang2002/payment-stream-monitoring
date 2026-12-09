@@ -1,0 +1,9 @@
+Latest event: realtime 2026-12-09T15:23:39.782098+00:00, historical 2026-12-09T15:23:39+00:00
+1-minute windows starting before 2026-12-09T15:23:00+00:00
+  realtime:   28 windows, 3,000 transactions, 307,521,127.08
+  historical: 28 windows, 3,000 transactions, 307,521,127.08
+  MATCH
+5-minute windows starting before 2026-12-09T15:20:00+00:00
+  realtime:   23 windows, 3,000 transactions, 307,521,127.08
+  historical: 23 windows, 3,000 transactions, 307,521,127.08
+  MATCH

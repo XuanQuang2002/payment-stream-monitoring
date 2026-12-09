@@ -19,6 +19,7 @@ Course project P3, BK Fintech Data Engineer, Module 3.
 | Archiver: raw events to SeaweedFS in micro-batches (`date=`/`event_type=` folders) | Done (runs in Docker) |
 | Loader: lake files into ClickHouse bronze (`raw_events`) and deduplicated silver (`transactions`) | Done (runs in Docker) |
 | ClickHouse report queries (5, in sql/) | Done |
+| KPI comparison: 1- and 5-minute windows match between SQLite and ClickHouse (`reconcile`) | Done |
 | Prometheus + Grafana, failure scenario, reliability test | Planned (week 3) |
 
 ## Architecture
@@ -266,6 +267,19 @@ for f in sql/*.sql; do
     < "$f"
 done | tee docs/evidence/clickhouse_queries.txt
 ```
+
+## Compare realtime and historical
+
+`reconcile` compares the window KPIs (transactions and amount per 1- and 5-minute window and type) from
+SQLite with the same KPIs recomputed in ClickHouse, and exits 1 on any difference:
+
+```bash
+docker compose run --rm reconcile
+```
+
+Only windows closed in both paths are compared (the historical path is up to about 25 s behind), and each
+event counts at its first `producer_time`, the copy the realtime path kept. Silver keeps an arbitrary copy
+of a duplicate, so the comparison reads bronze.
 
 ## Tests and lint
 

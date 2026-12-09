@@ -215,6 +215,25 @@ services:
       retries: 3
       start_period: 20s
     restart: unless-stopped
+
+  reconcile:
+    build: .
+    # A one-shot check, started on purpose: docker compose run --rm reconcile
+    profiles: ["tools"]
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    environment:
+      SQLITE_PATH: /app/state/realtime.db
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: 8123
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:?set CLICKHOUSE_USER in .env}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?set CLICKHOUSE_PASSWORD in .env}
+      CLICKHOUSE_DATABASE: ${CLICKHOUSE_DATABASE:?set CLICKHOUSE_DATABASE in .env}
+    volumes:
+      # Same volume as the consumer; read-only in code (PRAGMA query_only), like the dashboard
+      - sqlite_data:/app/state
+    command: ["python", "-m", "reconcile.reconcile"]
 volumes:
   kafka_data:
   sqlite_data:
