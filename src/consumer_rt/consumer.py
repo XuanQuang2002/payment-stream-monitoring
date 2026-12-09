@@ -8,12 +8,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from confluent_kafka import Consumer, Message, Producer
+from prometheus_client import start_http_server
 
 from common.healthcheck import HEARTBEAT_PATH
 from common.shutdown import stop_on_sigterm
 from consumer_rt.alerts import publish_alerts
 from consumer_rt.dead_letter import send_to_dead_letter
 from consumer_rt.delivery import make_producer
+from consumer_rt.metrics import EVENTS, LATENCY, METRICS_PORT, latency_seconds
 from consumer_rt.storage import connect, insert_transaction, load_alerts
 from consumer_rt.validation import parse_event
 
@@ -37,7 +39,9 @@ def make_consumer(bootstrap_servers: str) -> Consumer:
 
 def store_and_alert(conn: sqlite3.Connection, producer: Producer, event: dict) -> bool:
     """Store the event, then publish its alerts. Returns True if the event was new."""
-    is_new = insert_transaction(conn, event, datetime.now(UTC).isoformat())
+    stored_at = datetime.now(UTC)
+    is_new = insert_transaction(conn, event, stored_at.isoformat())
+    LATENCY.observe(latency_seconds(event["producer_time"], stored_at))
     alerts = load_alerts(conn, event["event_id"])
     publish_alerts(producer, alerts)
     if is_new:
@@ -83,6 +87,7 @@ def run(
 
         result = handle_message(conn, producer, msg)
         counts[result] += 1
+        EVENTS.labels(result=result).inc()
         consumer.commit(message=msg, asynchronous=False)
 
         if sum(counts.values()) % PROGRESS_EVERY == 0:
@@ -95,6 +100,7 @@ def main() -> None:
     db_path = os.environ.get("SQLITE_PATH", "state/realtime.db")
     logger.info("Consumer started: kafka=%s group=%s db=%s", bootstrap_servers, GROUP_ID, db_path)
 
+    start_http_server(METRICS_PORT)
     consumer = make_consumer(bootstrap_servers)
     producer = make_producer(bootstrap_servers)
     conn = connect(db_path)

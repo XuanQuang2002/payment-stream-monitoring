@@ -8,3 +8,7 @@ scrape_configs:
   - job_name: kafka
     static_configs:
       - targets: ["kafka-exporter:9308"]
+  # Event counts by result and end-to-end latency, from the realtime consumer itself
+  - job_name: consumer-rt
+    static_configs:
+      - targets: ["consumer-rt:8000"]
