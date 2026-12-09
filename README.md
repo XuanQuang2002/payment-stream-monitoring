@@ -17,7 +17,8 @@ Course project P3, BK Fintech Data Engineer, Module 3.
 | Alert rules (large amount, balance mismatch, velocity) stored in SQLite and published to `risk-alerts` | Done |
 | Streamlit dashboard (4 KPIs, 3 charts, alert tables) | Done |
 | Archiver: raw events to SeaweedFS in micro-batches (`date=`/`event_type=` folders) | Done (runs in Docker) |
-| Loader to ClickHouse, report queries | Planned (week 2) |
+| Loader: lake files into ClickHouse bronze (`raw_events`) and deduplicated silver (`transactions`) | Done (runs in Docker) |
+| ClickHouse report queries | Planned (week 2) |
 | Prometheus + Grafana, failure scenario, reliability test | Planned (week 3) |
 
 ## Architecture
@@ -146,6 +147,11 @@ Expected: `Ok.`, then a list that includes `paysim`. SeaweedFS is checked by its
 docker compose ps archiver
 docker compose logs archiver --tail 5        # "Archived N events in M files"
 
+The loader copies new lake files into ClickHouse every 15 seconds:
+
+```bash
+docker compose logs loader --tail 5          # "Loaded raw-events/..."
+
 **8. Stop**
 
 ```bash
@@ -177,6 +183,12 @@ docker compose down -v     # also deletes all volumes: Kafka events, SQLite, Sea
   commits. A crash between writing and committing writes the batch again, so the lake is at-least-once and
   duplicates are removed by `event_id` in ClickHouse. Invalid events are skipped (consumer-rt dead-letters
   them). The service is stateless: offsets live in Kafka and files in SeaweedFS, so it needs no volume.
+- **Lake to ClickHouse (ELT).** Every 15 seconds the loader lists the lake and loads each file not yet in
+  `raw_events`, with one `INSERT … SELECT FROM s3(...)` per file: ClickHouse reads and types the JSON itself.
+  The list of loaded files is `DISTINCT source_file` in `raw_events`, and one file is one atomic insert, so a
+  crash never loads a file twice or half. `raw_events` (bronze) equals the lake line for line; a materialized
+  view copies each insert into `transactions` (silver), a ReplacingMergeTree keyed on `event_id`. Reports
+  query silver with `FINAL`. Money columns are `Decimal(18, 2)` for exact sums.
 - **Only the needed ports are published.** ClickHouse publishes HTTP (8123), not its native port (9000).
   Services reach each other by service name on the Compose network.
   - **Windows and state.** 1- and 5-minute tumbling windows on `producer_time`, and running totals per account
@@ -208,6 +220,7 @@ src/consumer_rt/   realtime consumer: validation, SQLite storage
 tests/             unit tests
 src/dashboard/     Streamlit dashboard (read-only queries on SQLite)
 src/archiver/      raw-event consumer: micro-batches to SeaweedFS (S3)
+src/loader/        lake to ClickHouse: schema, one insert per file, polling loop
 docker-compose.yml Kafka, topic init, simulator, consumer, dashboard, SeaweedFS, ClickHouse
 Dockerfile         shared image for the Python services
 ```

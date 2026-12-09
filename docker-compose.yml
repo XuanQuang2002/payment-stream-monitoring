@@ -187,6 +187,34 @@ services:
       retries: 3
       start_period: 20s
     restart: unless-stopped
+
+  loader:
+    build: .
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+    environment:
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: 8123
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:?set CLICKHOUSE_USER in .env}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?set CLICKHOUSE_PASSWORD in .env}
+      CLICKHOUSE_DATABASE: ${CLICKHOUSE_DATABASE:?set CLICKHOUSE_DATABASE in .env}
+      # Used by ClickHouse to read the lake, so it is the Docker-network address
+      S3_ENDPOINT: http://seaweedfs:8333
+      S3_BUCKET: raw-events
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY in .env}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
+    # No volume: what has been loaded is recorded in ClickHouse (raw_events.source_file)
+    command: ["python", "-m", "loader.loader"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "common.healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
 volumes:
   kafka_data:
   sqlite_data:
