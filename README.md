@@ -236,8 +236,7 @@ docker compose down -v     # also deletes all volumes: Kafka events, SQLite, Sea
   (`sent` and `received`). They are updated in the same SQLite transaction as the insert, and only for new
   events, so a redelivered event can never be counted twice.
 - **Alert rules (no `isFraud` input).** Thresholds come from a data check over all 6,362,620 rows:
-  `large_amount` is the p99 amount per type, `balance_mismatch` excludes two known PaySim patterns (both
-  balances zero, balance clipped to zero), and `velocity` fires once when a receiver reaches 10 transactions
+  `large_amount` is the p99 amount per type, `balance_mismatch` compares balances rounded to cents (a one-cent difference is PaySim rounding) and excludes two known PaySim patterns, and `velocity` fires once when a receiver reaches 10 transactions
   in one `step` (logical hour), so the same replay gives the same alerts at any rate.
 - **Alerts are at-least-once.** Alerts are written to SQLite in the event's transaction (an outbox), then
   published to `risk-alerts`. A redelivered event publishes its stored alerts again, so none is lost; every

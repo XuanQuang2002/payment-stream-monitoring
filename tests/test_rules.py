@@ -39,6 +39,12 @@ def test_balances_that_add_up_are_not_a_mismatch():
     assert has_balance_mismatch(payment(newbalanceOrig=160296.365)) is False
 
 
+def test_one_cent_rounding_is_not_a_mismatch():
+    # A real PaySim row. In floats the difference is 0.010000000009..., just above the tolerance
+    row = payment(amount=2599.46, oldbalanceOrg=874042.26, newbalanceOrig=871442.79)
+    assert has_balance_mismatch(row) is False
+
+
 def test_cash_in_adds_to_the_sender_balance():
     cash_in = payment(type="CASH_IN", amount=100.0, oldbalanceOrg=50.0, newbalanceOrig=150.0)
     assert has_balance_mismatch(cash_in) is False

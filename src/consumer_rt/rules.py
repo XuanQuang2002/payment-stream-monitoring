@@ -28,7 +28,8 @@ def expected_new_balance(payload: dict) -> float:
 def has_balance_mismatch(payload: dict) -> bool:
     old = payload["oldbalanceOrg"]
     new = payload["newbalanceOrig"]
-    if abs(new - expected_new_balance(payload)) <= BALANCE_TOLERANCE:
+    difference = round(new - expected_new_balance(payload), 2)
+    if abs(difference) <= BALANCE_TOLERANCE:
         return False
     balance_not_tracked = old == 0 and new == 0
     clipped_to_zero = new == 0 and payload["amount"] > old
