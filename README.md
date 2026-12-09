@@ -24,12 +24,55 @@ Course project P3, BK Fintech Data Engineer, Module 3.
 ## Architecture
 
 ```mermaid
-PaySim CSV -> Replay simulator -> Kafka (transaction-events)
-                                     |-> Realtime consumer -> SQLite -> Streamlit dashboard
-                                     |        |-> Kafka (risk-alerts)
-                                     |        |-> Kafka (dead-letter-events) for bad events
-                                     '-> Archiver consumer -> SeaweedFS (S3) -> ClickHouse
-Prometheus + Grafana watch Kafka and both consumers.
+flowchart LR
+    csv[/"PaySim CSV"/]
+    sim["Replay simulator<br/>--seed --rate --limit"]
+
+    subgraph kafka["Kafka (KRaft)"]
+        tx[["transaction-events<br/>key = source account"]]
+        alerts[["risk-alerts"]]
+        dlq[["dead-letter-events"]]
+    end
+
+    subgraph hot["Hot path (realtime)"]
+        rt["Realtime consumer<br/>windows, state, alert rules"]
+        sqlite[("SQLite")]
+        dash["Streamlit dashboard"]
+    end
+
+    subgraph cold["Historical path"]
+        arch["Archiver consumer"]
+        lake[("SeaweedFS (S3)<br/>date=…/event_type=…")]
+        loader["Loader"]
+        ch[("ClickHouse<br/>bronze → silver")]
+    end
+
+    subgraph mon["Monitoring (planned)"]
+        prom["Prometheus"]
+        graf["Grafana"]
+    end
+
+    csv --> sim -->|"JSON events"| tx
+    tx --> rt
+    rt --> sqlite --> dash
+    rt -->|"alert"| alerts
+    rt -->|"bad event"| dlq
+    tx --> arch --> lake --> loader --> ch
+
+    graf -.-> prom
+    prom -.->|"lag, throughput"| kafka
+    prom -.-> rt
+    prom -.-> arch
+
+    classDef topic fill:#fff4e6,stroke:#e8590c,color:#000
+    classDef store fill:#e7f5ff,stroke:#1971c2,color:#000
+    classDef app fill:#ebfbee,stroke:#2f9e44,color:#000
+    classDef planned fill:#f8f9fa,stroke:#868e96,stroke-dasharray:4 3,color:#495057
+
+    class tx,alerts,dlq topic
+    class sqlite,lake,ch store
+    class sim,rt,arch,loader,dash app
+    class prom,graf planned
 ```
 
 ## Prerequisites
@@ -57,6 +100,8 @@ data/PS_20174392719_1491204439457_log.csv    (about 470 MB, 6,362,620 rows)
 
 ```bash
 cp .env.example .env
+```
+
 Open `.env` and replace every `change-me` value with your own. You can generate a secret with
 `openssl rand -hex 20`. `.env` is git-ignored, so the real values never reach the repository.
 Docker Compose stops with an error if one of them is missing.
@@ -64,10 +109,6 @@ Docker Compose stops with an error if one of them is missing.
 If a port is already in use on your machine, change it in `.env`: `KAFKA_EXTERNAL_PORT` (default 9092),
 `SEAWEEDFS_S3_PORT` (8333) or `CLICKHOUSE_HTTP_PORT` (8123). For Kafka, use your port wherever this README
 says `localhost:9092`.
-```
-
-The defaults work. If port 9092 is already in use on your machine, change `KAFKA_EXTERNAL_PORT` in `.env`
-and use that port wherever this README says `localhost:9092`.
 
 **3. Start the services**
 
