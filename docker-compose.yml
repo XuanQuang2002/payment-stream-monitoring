@@ -234,8 +234,46 @@ services:
       # Same volume as the consumer; read-only in code (PRAGMA query_only), like the dashboard
       - sqlite_data:/app/state
     command: ["python", "-m", "reconcile.reconcile"]
+
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.12.0
+    depends_on:
+      kafka:
+        condition: service_healthy
+    command:
+      - --kafka.server=kafka:29092
+      # Must match the broker, so the exporter uses the right API for describing groups
+      - --kafka.version=3.9.1
+    # No published port: only Prometheus reads it, inside the Docker network
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9308/metrics"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    depends_on:
+      kafka-exporter:
+        condition: service_healthy
+    volumes:
+      # The image's default command reads this exact path
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/-/healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
 volumes:
   kafka_data:
   sqlite_data:
   seaweedfs_data:
   clickhouse_data:
+  prometheus_data:

@@ -1,0 +1,10 @@
+# Prometheus scrape config. Every target is reached by its Compose service name.
+global:
+  # Short interval so changes show up quickly in the demo
+  scrape_interval: 5s
+
+scrape_configs:
+  # Consumer lag and topic offsets, read from the broker by kafka-exporter
+  - job_name: kafka
+    static_configs:
+      - targets: ["kafka-exporter:9308"]
