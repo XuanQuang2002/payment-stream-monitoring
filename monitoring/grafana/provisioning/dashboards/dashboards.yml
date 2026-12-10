@@ -1,0 +1,8 @@
+# Load every dashboard JSON from this folder. UI edits are not allowed: the file is the source of truth.
+apiVersion: 1
+providers:
+  - name: payment-pipeline
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /etc/grafana/dashboards

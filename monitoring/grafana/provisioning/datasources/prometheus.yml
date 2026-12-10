@@ -1,0 +1,12 @@
+# Grafana reads this at startup: one Prometheus data source with a fixed uid
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    jsonData:
+      # Same as scrape_interval in prometheus.yml
+      timeInterval: 5s
