@@ -191,11 +191,13 @@ Expected: `Ok.`, then a list that includes `paysim`. SeaweedFS is checked by its
 ```bash
 docker compose ps archiver
 docker compose logs archiver --tail 5        # "Archived N events in M files"
+```
 
 The loader copies new lake files into ClickHouse every 15 seconds:
 
 ```bash
 docker compose logs loader --tail 5          # "Loaded raw-events/..."
+```
 
 **8. Monitoring**
 
