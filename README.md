@@ -299,6 +299,25 @@ Only windows closed in both paths are compared (the historical path is up to abo
 event counts at its first `producer_time`, the copy the realtime path kept. Silver keeps an arbitrary copy
 of a duplicate, so the comparison reads bronze.
 
+## Tracing with logs
+
+Every service logs a timestamp, level and logger name (`docker compose logs <service>`).
+
+**A bad event.** consumer-rt logs the event's Kafka address (topic, partition, offset) and the reason, then sends it
+to `dead-letter-events`. The archiver logs the same address and does not archive it:
+
+```
+ERROR consumer_rt Invalid event at transaction-events[P]@O, sent to dead-letter: <reason>
+WARNING archiver Invalid event at transaction-events[P]@O, not archived: <reason>
+```
+
+The dead-letter message keeps `reason`, `source_partition`, `source_offset` and `original_value`, so the logs and the
+dead-letter topic can be matched on the address. Example: `docs/evidence/logs_bad_event.txt`.
+
+**A restart.** On shutdown a consumer logs `Stopping` and its final counts. On startup it logs each assigned partition
+and the committed offset it resumes from, which equals `CURRENT-OFFSET` in `kafka-consumer-groups.sh --describe`
+taken while it was stopped. Example: `docs/evidence/logs_restart.txt`.
+
 ## Tests and lint
 
 ```bash

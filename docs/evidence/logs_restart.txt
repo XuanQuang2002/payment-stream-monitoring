@@ -1,0 +1,17 @@
+
+Consumer group 'consumer-rt' has no active members.
+
+GROUP           TOPIC              PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG             CONSUMER-ID     HOST            CLIENT-ID
+consumer-rt     transaction-events 2          5630            5636            6               -               -               -
+consumer-rt     transaction-events 1          5158            5160            2               -               -               -
+consumer-rt     transaction-events 0          5557            5558            1               -               -               -consumer-rt-1  | 2026-12-10 04:21:24,405 INFO consumer_rt Stopping
+consumer-rt-1  | 2026-12-10 04:21:24,410 INFO consumer_rt Final counts: {'stored': 0, 'duplicate': 212, 'invalid': 1}
+consumer-rt-1  | 2026-12-10 04:21:46,921 INFO consumer_rt Consumer started: kafka=kafka:29092 group=consumer-rt db=/app/state/realtime.db
+consumer-rt-1  | 2026-12-10 04:21:49,987 INFO assignment Assigned transaction-events[0], resuming at offset 5557
+consumer-rt-1  | 2026-12-10 04:21:49,988 INFO assignment Assigned transaction-events[1], resuming at offset 5158
+consumer-rt-1  | 2026-12-10 04:21:49,988 INFO assignment Assigned transaction-events[2], resuming at offset 5630
+
+GROUP           TOPIC              PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG             CONSUMER-ID                                  HOST            CLIENT-ID
+consumer-rt     transaction-events 2          5664            5664            0               rdkafka-39670c6f-85b0-4cf1-80fb-a5925147efd2 /172.20.0.7     rdkafka
+consumer-rt     transaction-events 1          5184            5184            0               rdkafka-39670c6f-85b0-4cf1-80fb-a5925147efd2 /172.20.0.7     rdkafka
+consumer-rt     transaction-events 0          5585            5585            0               rdkafka-39670c6f-85b0-4cf1-80fb-a5925147efd2 /172.20.0.7     rdkafka

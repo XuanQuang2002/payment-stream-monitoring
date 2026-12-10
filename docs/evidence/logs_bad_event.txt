@@ -1,0 +1,4 @@
+archiver-1     | 2026-12-10 04:18:36,098 WARNING archiver Invalid event at transaction-events[0]@5482, not archived: missing envelope fields: ['event_time', 'producer_time', 'schema_version', 'payload']
+consumer-rt-1  | 2026-12-10 04:18:36,101 ERROR consumer_rt Invalid event at transaction-events[0]@5482, sent to dead-letter: missing envelope fields: ['event_time', 'producer_time', 'schema_version', 'payload']
+C_TRACE_20	{"reason": "missing envelope fields: ['event_time', 'producer_time', 'schema_version', 'payload']", "source_topic": "transaction-events", "source_partition": 0, "source_offset": 5482, "failed_at": "2026-12-10T04:18:36.097647+00:00", "original_value": "{\"event_id\":\"trace-20\",\"event_type\":\"transaction.created\"}"}
+{"status":"success","data":{"resultType":"vector","result":[{"metric":{"__name__":"consumer_rt_events_total","instance":"consumer-rt:8000","job":"consumer-rt","result":"invalid"},"value":[1796876389.571,"1"]}]}}
