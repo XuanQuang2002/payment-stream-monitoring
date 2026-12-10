@@ -20,7 +20,8 @@ Course project P3, BK Fintech Data Engineer, Module 3.
 | Loader: lake files into ClickHouse bronze (`raw_events`) and deduplicated silver (`transactions`) | Done (runs in Docker) |
 | ClickHouse report queries (5, in sql/) | Done |
 | KPI comparison: 1- and 5-minute windows match between SQLite and ClickHouse (`reconcile`) | Done |
-| Prometheus + Grafana, failure scenario, reliability test | Planned (week 3) |
+| Monitoring: Prometheus (kafka-exporter lag, consumer-rt metrics) and a provisioned Grafana dashboard | Done |
+| Failure scenario, reliability test | Planned (week 3) |
 
 ## Architecture
 
@@ -48,7 +49,8 @@ flowchart LR
         ch[("ClickHouse<br/>bronze → silver")]
     end
 
-    subgraph mon["Monitoring (planned)"]
+    subgraph mon["Monitoring"]
+        exp["kafka-exporter"]
         prom["Prometheus"]
         graf["Grafana"]
     end
@@ -60,20 +62,19 @@ flowchart LR
     rt -->|"bad event"| dlq
     tx --> arch --> lake --> loader --> ch
 
+    exp -.->|"offsets, lag per group"| kafka
+    prom -.->|"scrape"| exp
+    prom -.->|"scrape :8000 events, latency"| rt
     graf -.-> prom
-    prom -.->|"lag, throughput"| kafka
-    prom -.-> rt
-    prom -.-> arch
 
     classDef topic fill:#fff4e6,stroke:#e8590c,color:#000
     classDef store fill:#e7f5ff,stroke:#1971c2,color:#000
     classDef app fill:#ebfbee,stroke:#2f9e44,color:#000
-    classDef planned fill:#f8f9fa,stroke:#868e96,stroke-dasharray:4 3,color:#495057
 
     class tx,alerts,dlq topic
     class sqlite,lake,ch store
     class sim,rt,arch,loader,dash app
-    class prom,graf planned
+    class exp,prom,graf app
 ```
 
 ## Prerequisites
@@ -118,8 +119,9 @@ docker compose up -d
 docker compose ps -a
 ```
 
-Expected: `kafka`, `consumer-rt`, `dashboard`, `seaweedfs` and `clickhouse` are `Up (healthy)`, and `kafka-init` is
-`Exited (0)` (it created the three topics and stopped). The first start takes about 30 seconds.
+Expected: `kafka`, `consumer-rt`, `archiver`, `loader`, `dashboard`, `seaweedfs`, `clickhouse`, `kafka-exporter`,
+`prometheus` and `grafana` are `Up (healthy)`, and `kafka-init` is `Exited (0)` (it created the three topics and
+stopped). The first start takes about 30 seconds.
 
 **4. Replay events into Kafka**
 
@@ -194,11 +196,26 @@ The loader copies new lake files into ClickHouse every 15 seconds:
 ```bash
 docker compose logs loader --tail 5          # "Loaded raw-events/..."
 
-**8. Stop**
+**8. Monitoring**
+
+Prometheus (http://localhost:9090) scrapes kafka-exporter (offsets and lag per consumer group) and consumer-rt
+(`consumer_rt_events_total`, `consumer_rt_latency_seconds`) every 5 seconds. Grafana (http://localhost:3000) logs in
+with `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` from `.env` and opens on the provisioned "Payment pipeline"
+dashboard: targets up, consumer lag, throughput, end-to-end latency (p50/p95) and events by result.
+
+```bash
+docker compose ps prometheus grafana kafka-exporter
+curl -s http://localhost:9090/api/v1/query --data-urlencode 'query=sum by (consumergroup) (kafka_consumergroup_lag{topic="transaction-events"})'
+```
+
+Expected: all three `Up (healthy)`; lag `0` for `archiver` and `consumer-rt` when no events are being replayed.
+The admin password in `.env` is applied only on Grafana's first start (it is then stored in the `grafana_data` volume).
+
+**9. Stop**
 
 ```bash
 docker compose down        # stops containers, keeps all data
-docker compose down -v     # also deletes all volumes: Kafka events, SQLite, SeaweedFS files, ClickHouse tables
+docker compose down -v     # also deletes all volumes: Kafka events, SQLite, SeaweedFS files, ClickHouse tables, Prometheus history, Grafana state
 ```
 
 ## Design notes
