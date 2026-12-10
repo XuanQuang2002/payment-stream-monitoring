@@ -10,6 +10,7 @@ from pathlib import Path
 from confluent_kafka import Consumer, Message, Producer
 from prometheus_client import start_http_server
 
+from common.assignment import log_assignment
 from common.healthcheck import HEARTBEAT_PATH
 from common.shutdown import stop_on_sigterm
 from consumer_rt.alerts import publish_alerts
@@ -56,6 +57,7 @@ def handle_message(conn: sqlite3.Connection, producer: Producer, msg: Message) -
     try:
         event = parse_event(raw)
     except ValueError as error:
+        send_to_dead_letter(producer, msg, str(error))
         logger.error(
             "Invalid event at %s[%d]@%d, sent to dead-letter: %s",
             msg.topic(),
@@ -63,7 +65,6 @@ def handle_message(conn: sqlite3.Connection, producer: Producer, msg: Message) -
             msg.offset(),
             error,
         )
-        send_to_dead_letter(producer, msg, str(error))
         return "invalid"
 
     if store_and_alert(conn, producer, event):
@@ -75,7 +76,7 @@ def handle_message(conn: sqlite3.Connection, producer: Producer, msg: Message) -
 def run(
     consumer: Consumer, conn: sqlite3.Connection, producer: Producer, counts: dict[str, int]
 ) -> None:
-    consumer.subscribe([TOPIC])
+    consumer.subscribe([TOPIC], on_assign=log_assignment)
     while True:
         msg = consumer.poll(1.0)
         Path(HEARTBEAT_PATH).touch()
