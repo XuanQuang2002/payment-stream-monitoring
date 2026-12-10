@@ -80,6 +80,19 @@ def test_windows_returns_the_latest_in_time_order(tmp_path):
     assert latest_two["transactions"].tolist() == [1, 1]
 
 
+def test_windows_without_limit_returns_all(tmp_path):
+    events = [
+        make_event("a", "2026-12-03T06:51:14+00:00"),
+        make_event("b", "2026-12-03T06:52:10+00:00"),
+        make_event("c", "2026-12-03T06:53:05+00:00"),
+    ]
+    conn = fill(str(tmp_path / "test.db"), events)
+
+    all_windows = windows(conn, minutes=1)
+
+    assert len(all_windows) == 3
+
+
 def test_share_by_type(tmp_path):
     events = [make_event(f"p{n}") for n in range(3)] + [make_event("t", type="TRANSFER")]
     conn = fill(str(tmp_path / "test.db"), events)

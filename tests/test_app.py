@@ -27,3 +27,29 @@ def test_dashboard_waits_when_there_is_no_database(tmp_path, monkeypatch):
 
     assert not app.exception
     assert "Waiting for the realtime consumer" in app.warning[0].value
+
+
+def test_refresh_button_shows_new_rows(tmp_path, monkeypatch):
+    db_path = str(tmp_path / "test.db")
+    fill(db_path, [make_event("a")])
+    monkeypatch.setenv("SQLITE_PATH", db_path)
+    app = AppTest.from_file(APP).run()
+
+    fill(db_path, [make_event("b")])
+    app.button[0].click().run()
+
+    assert not app.exception
+    values = {metric.label: metric.value for metric in app.metric}
+    assert values["Transactions"] == "2"
+
+
+def test_show_all_windows_option(tmp_path, monkeypatch):
+    db_path = str(tmp_path / "test.db")
+    fill(db_path, [make_event("a")])
+    monkeypatch.setenv("SQLITE_PATH", db_path)
+    app = AppTest.from_file(APP).run()
+
+    app.checkbox[0].check().run()
+
+    assert not app.exception
+    assert app.checkbox[0].value is True

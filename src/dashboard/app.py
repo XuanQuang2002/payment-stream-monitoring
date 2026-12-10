@@ -41,8 +41,11 @@ def show_headline(numbers: dict) -> None:
 
 def show_windows(conn: sqlite3.Connection) -> None:
     st.subheader("Transactions and amount per window (replay time, UTC)")
-    minutes = st.radio("Window size (minutes)", [1, 5], horizontal=True)
-    data = windows(conn, minutes, LATEST_WINDOWS[minutes])
+    size_column, all_column = st.columns(2)
+    minutes = size_column.radio("Window size (minutes)", [1, 5], horizontal=True)
+    show_all = all_column.checkbox("Show all windows", help="Off: only the latest windows")
+    limit = None if show_all else LATEST_WINDOWS[minutes]
+    data = windows(conn, minutes, limit)
     left, right = st.columns(2)
     left.bar_chart(
         data, x="window_start", y="transactions", x_label="Window start", y_label="Transactions"
@@ -102,6 +105,7 @@ def main() -> None:
     st.caption(
         f"Realtime hot path, read from {DB_PATH}. Refreshes every {REFRESH_SECONDS} seconds."
     )
+    st.button("Refresh now")
     live_dashboard()
 
 

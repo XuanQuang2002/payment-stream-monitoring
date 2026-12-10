@@ -71,9 +71,10 @@ def headline_numbers(conn: sqlite3.Connection) -> dict:
     }
 
 
-def windows(conn: sqlite3.Connection, minutes: int, limit: int) -> pd.DataFrame:
-    """The latest `limit` windows of this size, oldest first."""
-    return pd.read_sql_query(WINDOWS, conn, params=(minutes, limit))
+def windows(conn: sqlite3.Connection, minutes: int, limit: int | None = None) -> pd.DataFrame:
+    """The latest `limit` windows of this size, oldest first. limit=None returns all windows."""
+    sql_limit = -1 if limit is None else limit
+    return pd.read_sql_query(WINDOWS, conn, params=(minutes, sql_limit))
 
 
 def share_by_type(conn: sqlite3.Connection) -> pd.DataFrame:
