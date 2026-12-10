@@ -167,7 +167,8 @@ docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh \
 
 **6. Open the dashboard**
 
-Open http://localhost:8501. It refreshes every 5 seconds. Replay more rows to watch it update:
+Open http://localhost:8501. It refreshes every 5 seconds, or at once with **Refresh now**. The window charts show
+the latest 60 one-minute (or 12 five-minute) windows; tick **Show all windows** to see the whole history. It refreshes every 5 seconds. Replay more rows to watch it update:
 
 ```bash
 docker compose run --rm simulator --rate 50 --limit 3000
