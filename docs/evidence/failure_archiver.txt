@@ -1,0 +1,45 @@
+== before 03:13:51 UTC
+kafka messages: 16433
+sqlite rows: 6000
+clickhouse bronze, silver: 16430	6000
+lag:
+   archiver 0
+   consumer-rt 0
+== during 03:15:35 UTC
+kafka messages: 20996
+sqlite rows: 6000
+clickhouse bronze, silver: 17930	6000
+lag:
+   archiver 2848
+   consumer-rt 0
+archiver-1  | 2026-12-16 03:13:24,469 INFO archiver Archiver started: kafka=kafka:29092 group=archiver lake=http://seaweedfs:8333/raw-events
+archiver-1  | 2026-12-16 03:13:27,530 INFO assignment Assigned transaction-events[0], resuming at offset 5585
+archiver-1  | 2026-12-16 03:13:27,530 INFO assignment Assigned transaction-events[1], resuming at offset 5184
+archiver-1  | 2026-12-16 03:13:27,530 INFO assignment Assigned transaction-events[2], resuming at offset 5664
+archiver-1  | 2026-12-16 03:14:41,697 INFO archiver Stopping; events not yet archived will be read again after restart
+archiver-1  | 2026-12-16 03:14:41,702 INFO archiver Final counts: {'archived': 1500, 'invalid': 0}
+archiver-1  | 2026-12-16 03:16:17,359 INFO archiver Archiver started: kafka=kafka:29092 group=archiver lake=http://seaweedfs:8333/raw-events
+archiver-1  | 2026-12-16 03:16:20,419 INFO assignment Assigned transaction-events[0], resuming at offset 6102
+archiver-1  | 2026-12-16 03:16:20,419 INFO assignment Assigned transaction-events[1], resuming at offset 5640
+archiver-1  | 2026-12-16 03:16:20,419 INFO assignment Assigned transaction-events[2], resuming at offset 6191
+ Container payment-stream-monitoring-clickhouse-1 Running 
+ Container payment-stream-monitoring-clickhouse-1 Waiting 
+ Container payment-stream-monitoring-clickhouse-1 Healthy 
+ Container payment-stream-monitoring-reconcile-run-d1251fff02d3 Creating 
+ Container payment-stream-monitoring-reconcile-run-d1251fff02d3 Created 
+Latest event: realtime 2026-12-16T03:16:25.231313+00:00, historical 2026-12-16T03:16:25+00:00
+1-minute windows starting before 2026-12-16T03:16:00+00:00
+  realtime:   38 windows, 6,000 transactions, 578,232,710.87
+  historical: 38 windows, 6,000 transactions, 578,232,710.87
+  MATCH
+5-minute windows starting before 2026-12-16T03:15:00+00:00
+  realtime:   33 windows, 6,000 transactions, 578,232,710.87
+  historical: 33 windows, 6,000 transactions, 578,232,710.87
+  MATCH
+== after (recovered, archiver restarted 03:16:17) 03:33:37 UTC
+kafka messages: 23433
+sqlite rows: 7000
+clickhouse bronze, silver: 23430	7000
+lag:
+   archiver 0
+   consumer-rt 0

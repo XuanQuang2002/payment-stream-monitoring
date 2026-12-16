@@ -21,7 +21,8 @@ Course project P3, BK Fintech Data Engineer, Module 3.
 | ClickHouse report queries (5, in sql/) | Done |
 | KPI comparison: 1- and 5-minute windows match between SQLite and ClickHouse (`reconcile`) | Done |
 | Monitoring: Prometheus (kafka-exporter lag, consumer-rt metrics) and a provisioned Grafana dashboard | Done |
-| Failure scenario, reliability test | Planned (week 3) |
+| Failure scenarios: archiver stopped, consumer-rt stopped (evidence in `docs/evidence/`) | Done |
+| Reliability test | Planned (week 3) |
 
 ## Architecture
 
@@ -319,6 +320,35 @@ dead-letter topic can be matched on the address. Example: `docs/evidence/logs_ba
 **A restart.** On shutdown a consumer logs `Stopping` and its final counts. On startup it logs each assigned partition
 and the committed offset it resumes from, which equals `CURRENT-OFFSET` in `kafka-consumer-groups.sh --describe`
 taken while it was stopped. Example: `docs/evidence/logs_restart.txt`.
+
+## Failure scenarios
+
+Both runs replayed PaySim at 50 events/sec with Grafana open. Numbers come from Kafka end offsets, SQLite,
+ClickHouse and Prometheus.
+
+**1. Archiver stopped while events keep arriving** (`--limit 7000`, archiver down from 03:14:41 to 03:16:17 UTC)
+
+| | Before | During | After |
+|---|---|---|---|
+| Kafka messages | 16,433 | 20,996 | 23,433 (+7,000) |
+| ClickHouse bronze rows | 16,430 | 17,930 | 23,430 (+7,000) |
+| ClickHouse silver / SQLite | 6,000 / 6,000 | 6,000 / 6,000 | 7,000 / 7,000 |
+| Archiver lag | 0 | 2,848 (peak 5,098) | 0 |
+| consumer-rt lag | 0 | 0 | 0 |
+
+The realtime path did not notice: separate consumer group, separate offsets. On restart the archiver resumed from
+its committed offsets and caught up at about 100 events/sec. The batch it held in memory at the stop was never
+written or committed, so it was read again and the lake has no gaps and no extra copies. `reconcile` still
+matches for every window closed in both paths (6,000 events up to 03:16); the 1,000 new events sit in the newest,
+still open window, and are covered by the row counts. Evidence in `docs/evidence/`: `failure_archiver.txt`,
+`grafana_archiver_stopped.png`, `grafana_archiver_recovered.png`.
+
+**2. Realtime consumer stopped while events keep arriving** (`--limit 6000`)
+
+Lag for `consumer-rt` rose from 0 to 3,308 while the archiver kept up. The "targets up" tile for consumer-rt
+turned red. After `docker compose start consumer-rt`, it resumed at its committed offsets (logged as
+`resuming at offset ...`), the lag drained to 0, and SQLite ended at exactly 6,000 rows: no loss and no double
+counting. Evidence: `grafana_consumer_rt_stopped.png`, `grafana_consumer_rt_recovered.png`, `logs_restart.txt`.
 
 ## Tests and lint
 
