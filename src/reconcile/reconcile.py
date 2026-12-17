@@ -3,6 +3,7 @@
 Exits 0 when every closed window matches, 1 otherwise, so scripts can use it as a check.
 """
 
+import argparse
 import os
 import sqlite3
 import sys
@@ -13,6 +14,7 @@ from consumer_rt.storage import WINDOW_SIZES_MINUTES
 from dashboard.queries import connect_read_only
 from loader.warehouse import make_client
 from reconcile.kpi import (
+    NO_CUTOFF,
     Windows,
     closed_before,
     compare,
@@ -35,7 +37,8 @@ def reconcile_size(conn: sqlite3.Connection, client: Client, minutes: int, cutof
     realtime = realtime_windows(conn, minutes, cutoff)
     historical = historical_windows(client, minutes, cutoff)
     differences = compare(realtime, historical)
-    print(f"{minutes}-minute windows starting before {cutoff}")
+    scope = "all windows" if cutoff == NO_CUTOFF else f"windows starting before {cutoff}"
+    print(f"{minutes}-minute {scope}")
     print(f"  realtime:   {describe(realtime)}")
     print(f"  historical: {describe(historical)}")
     for difference in differences:
@@ -44,19 +47,38 @@ def reconcile_size(conn: sqlite3.Connection, client: Client, minutes: int, cutof
     return len(differences)
 
 
-def reconcile(conn: sqlite3.Connection, client: Client) -> int:
-    """Compare every window size. Returns the total number of differing windows."""
+def reconcile(conn: sqlite3.Connection, client: Client, all_windows: bool = False) -> int:
+    """Compare every window size. Returns the total number of differing windows.
+
+    all_windows=True also compares the newest windows. Use it only when the pipeline is drained.
+    """
     latest_realtime = realtime_latest(conn)
     latest_historical = historical_latest(client)
     print(f"Latest event: realtime {latest_realtime}, historical {latest_historical}")
     differing = 0
     for minutes in WINDOW_SIZES_MINUTES:
-        cutoff = closed_before(latest_realtime, latest_historical, minutes)
+        if all_windows:
+            cutoff = NO_CUTOFF
+        else:
+            cutoff = closed_before(latest_realtime, latest_historical, minutes)
         differing += reconcile_size(conn, client, minutes, cutoff)
     return differing
 
 
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Compare window KPIs between SQLite and ClickHouse."
+    )
+    parser.add_argument(
+        "--all-windows",
+        action="store_true",
+        help="Also compare the newest windows. Only when both consumer lags are 0 and every file is loaded.",
+    )
+    return parser.parse_args()
+
+
 def main() -> None:
+    args = parse_args()
     conn = connect_read_only(os.environ.get("SQLITE_PATH", "state/realtime.db"))
     client = make_client(
         os.environ.get("CLICKHOUSE_HOST", "localhost"),
@@ -65,7 +87,7 @@ def main() -> None:
         os.environ["CLICKHOUSE_PASSWORD"],
         os.environ["CLICKHOUSE_DATABASE"],
     )
-    differing = reconcile(conn, client)
+    differing = reconcile(conn, client, args.all_windows)
     sys.exit(1 if differing else 0)
 
 

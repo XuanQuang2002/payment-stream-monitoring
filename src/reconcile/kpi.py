@@ -40,6 +40,8 @@ HISTORICAL_LATEST = (
     "SELECT formatDateTime(max(producer_time), '%Y-%m-%dT%H:%i:%S+00:00') FROM raw_events"
 )
 
+NO_CUTOFF = "9999-12-31T00:00:00+00:00"
+
 
 def realtime_latest(conn: sqlite3.Connection) -> str:
     return conn.execute(REALTIME_LATEST).fetchone()[0]

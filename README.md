@@ -302,6 +302,10 @@ Only windows closed in both paths are compared (the historical path is up to abo
 event counts at its first `producer_time`, the copy the realtime path kept. Silver keeps an arbitrary copy
 of a duplicate, so the comparison reads bronze.
 
+After a finished run, when both consumer lags are 0 and the loader has loaded every file, compare the newest
+windows too: `docker compose run --rm reconcile --all-windows`. Without that check the newest window may still be
+open in one path and show a false difference.
+
 ## Tracing with logs
 
 Every service logs a timestamp, level and logger name (`docker compose logs <service>`).

@@ -233,7 +233,7 @@ services:
     volumes:
       # Same volume as the consumer; read-only in code (PRAGMA query_only), like the dashboard
       - sqlite_data:/app/state
-    command: ["python", "-m", "reconcile.reconcile"]
+    entrypoint: ["python", "-m", "reconcile.reconcile"]
 
   kafka-exporter:
     image: danielqsj/kafka-exporter:v1.12.0

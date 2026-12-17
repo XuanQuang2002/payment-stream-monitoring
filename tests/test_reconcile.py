@@ -16,6 +16,11 @@ MATCHING_ROWS = {
     5: [("2026-12-03T06:50:00+00:00", "PAYMENT", 2, Decimal("19679.28"))],
 }
 
+ALL_ROWS = {
+    minutes: [*rows, ("2026-12-03T07:10:00+00:00", "PAYMENT", 1, Decimal("9839.64"))]
+    for minutes, rows in MATCHING_ROWS.items()
+}
+
 
 class FakeResult:
     def __init__(self, rows: list[tuple]):
@@ -45,3 +50,10 @@ def test_a_window_missing_in_clickhouse_is_counted_for_each_size(tmp_path):
     conn = fill(str(tmp_path / "test.db"), EVENTS)
 
     assert reconcile(conn, FakeClickHouse({1: [], 5: []})) == 2
+
+
+def test_all_windows_also_compares_the_newest_window(tmp_path):
+    conn = fill(str(tmp_path / "test.db"), EVENTS)
+
+    assert reconcile(conn, FakeClickHouse(ALL_ROWS), all_windows=True) == 0
+    assert reconcile(conn, FakeClickHouse(MATCHING_ROWS), all_windows=True) == 2
