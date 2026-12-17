@@ -51,3 +51,12 @@ def build_event(row: dict[str, str], row_index: int, seed: int, producer_time: d
         "schema_version": SCHEMA_VERSION,
         "payload": payload,
     }
+
+
+def build_bad_event(event: dict) -> dict:
+    """A copy of a valid event without payload.amount, to test the dead-letter path.
+
+    It gets its own event_id, so it is never mistaken for the valid event it was copied from.
+    """
+    payload = {field: value for field, value in event["payload"].items() if field != "amount"}
+    return {**event, "event_id": f"{event['event_id']}-bad", "payload": payload}

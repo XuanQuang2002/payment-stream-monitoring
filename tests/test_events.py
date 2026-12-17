@@ -1,6 +1,10 @@
+import json
 from datetime import UTC, datetime
 
-from simulator.events import build_event, make_event_id, step_to_event_time
+import pytest
+
+from consumer_rt.validation import parse_event
+from simulator.events import build_bad_event, build_event, make_event_id, step_to_event_time
 
 ROW = {
     "step": "1",
@@ -45,3 +49,15 @@ def test_build_event_has_envelope_and_typed_payload():
     assert event["producer_time"] == "2026-12-03T12:00:00+00:00"
     assert event["payload"]["amount"] == 9839.64
     assert event["payload"]["isFraud"] == 0
+
+
+def test_bad_event_is_rejected_and_the_valid_one_is_not():
+    event = build_event(ROW, 0, 42, PRODUCER_TIME)
+
+    bad = build_bad_event(event)
+
+    assert parse_event(json.dumps(event).encode()) == event
+    with pytest.raises(ValueError, match="missing payload fields: \\['amount'\\]"):
+        parse_event(json.dumps(bad).encode())
+    assert bad["event_id"] == f"{event['event_id']}-bad"
+    assert "amount" in event["payload"]

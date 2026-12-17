@@ -1,4 +1,4 @@
-from simulator.replay import event_key, read_rows, report_delivery
+from simulator.replay import event_key, is_bad_turn, read_rows, report_delivery
 
 CSV_TEXT = "step,type,amount\n1,PAYMENT,10.0\n1,TRANSFER,20.0\n2,CASH_OUT,30.0\n"
 
@@ -41,3 +41,10 @@ def test_report_delivery_counts_ok_and_failed():
     report_delivery("broker unavailable", FakeMessage(), stats)
 
     assert stats == {"ok": 1, "failed": 1}
+
+
+def test_is_bad_turn_every_third_event():
+    turns = [is_bad_turn(sent, 3) for sent in range(1, 10)]
+
+    assert turns == [False, False, True, False, False, True, False, False, True]
+    assert not is_bad_turn(3, None)

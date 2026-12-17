@@ -12,7 +12,7 @@ from itertools import islice
 
 from confluent_kafka import KafkaError, Message, Producer
 
-from simulator.events import build_event
+from simulator.events import build_bad_event, build_event
 
 TOPIC = "transaction-events"
 PROGRESS_EVERY = 100
@@ -28,7 +28,16 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--limit", type=int, default=None, help="Stop after N rows (default: all)")
     parser.add_argument("--seed", type=int, default=42, help="Seed used in event_id")
-    return parser.parse_args()
+    parser.add_argument(
+        "--bad-every",
+        type=int,
+        default=None,
+        help="Also send one invalid event after every N valid ones (default: none)",
+    )
+    args = parser.parse_args()
+    if args.bad_every is not None and args.bad_every < 1:
+        parser.error("--bad-every must be at least 1")
+    return args
 
 
 def read_rows(csv_path: str, limit: int | None) -> Iterator[tuple[int, dict[str, str]]]:
@@ -48,6 +57,11 @@ def wait_for_slot(start: float, sent: int, rate: int) -> None:
     delay = due - time.monotonic()
     if delay > 0:
         time.sleep(delay)
+
+
+def is_bad_turn(sent: int, bad_every: int | None) -> bool:
+    """True after every `bad_every`-th valid event."""
+    return bad_every is not None and sent % bad_every == 0
 
 
 def make_producer(bootstrap_servers: str) -> Producer:
@@ -89,11 +103,12 @@ def main() -> None:
     args = parse_args()
     bootstrap_servers = os.environ.get("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
     logger.info(
-        "Replay started: csv=%s rate=%s limit=%s seed=%s kafka=%s",
+        "Replay started: csv=%s rate=%s limit=%s seed=%s bad_every=%s kafka=%s",
         args.csv,
         args.rate,
         args.limit,
         args.seed,
+        args.bad_every,
         bootstrap_servers,
     )
 
@@ -101,11 +116,15 @@ def main() -> None:
     stats = {"ok": 0, "failed": 0}
     start = time.monotonic()
     sent = 0
+    bad = 0
     for row_index, row in read_rows(args.csv, args.limit):
         wait_for_slot(start, sent, args.rate)
         event = build_event(row, row_index, args.seed, datetime.now(UTC))
         send_event(producer, event, stats)
         sent += 1
+        if is_bad_turn(sent, args.bad_every):
+            send_event(producer, build_bad_event(event), stats)
+            bad += 1
         if sent % PROGRESS_EVERY == 0:
             logger.info("Progress: sent=%d ok=%d failed=%d", sent, stats["ok"], stats["failed"])
 
@@ -113,8 +132,9 @@ def main() -> None:
     not_delivered = producer.flush(10)
     elapsed = time.monotonic() - start
     logger.info(
-        "Replay finished: sent=%d ok=%d failed=%d not_delivered=%d in %.1f s",
+        "Replay finished: valid=%d bad=%d ok=%d failed=%d not_delivered=%d in %.1f s",
         sent,
+        bad,
         stats["ok"],
         stats["failed"],
         not_delivered,
