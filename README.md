@@ -26,56 +26,14 @@ Course project P3, BK Fintech Data Engineer, Module 3.
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    csv[/"PaySim CSV"/]
-    sim["Replay simulator<br/>--seed --rate --limit"]
+![Architecture](docs/architecture.png)
 
-    subgraph kafka["Kafka (KRaft)"]
-        tx[["transaction-events<br/>key = source account"]]
-        alerts[["risk-alerts"]]
-        dlq[["dead-letter-events"]]
-    end
+Solid arrows are the data flow, dotted arrows are checks and monitoring, dashed boxes are tools run on purpose.
+The source is [`docs/architecture.mmd`](docs/architecture.mmd) (Mermaid). After editing it, render the image again:
 
-    subgraph hot["Hot path (realtime)"]
-        rt["Realtime consumer<br/>windows, state, alert rules"]
-        sqlite[("SQLite")]
-        dash["Streamlit dashboard"]
-    end
-
-    subgraph cold["Historical path"]
-        arch["Archiver consumer"]
-        lake[("SeaweedFS (S3)<br/>date=…/event_type=…")]
-        loader["Loader"]
-        ch[("ClickHouse<br/>bronze → silver")]
-    end
-
-    subgraph mon["Monitoring"]
-        exp["kafka-exporter"]
-        prom["Prometheus"]
-        graf["Grafana"]
-    end
-
-    csv --> sim -->|"JSON events"| tx
-    tx --> rt
-    rt --> sqlite --> dash
-    rt -->|"alert"| alerts
-    rt -->|"bad event"| dlq
-    tx --> arch --> lake --> loader --> ch
-
-    exp -.->|"offsets, lag per group"| kafka
-    prom -.->|"scrape"| exp
-    prom -.->|"scrape :8000 events, latency"| rt
-    graf -.-> prom
-
-    classDef topic fill:#fff4e6,stroke:#e8590c,color:#000
-    classDef store fill:#e7f5ff,stroke:#1971c2,color:#000
-    classDef app fill:#ebfbee,stroke:#2f9e44,color:#000
-
-    class tx,alerts,dlq topic
-    class sqlite,lake,ch store
-    class sim,rt,arch,loader,dash app
-    class exp,prom,graf app
+```bash
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/docs:/data" minlag/mermaid-cli:12.0.1 \
+  -i architecture.mmd -o architecture.png -s 2 -b white
 ```
 
 ## Prerequisites

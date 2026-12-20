@@ -1,0 +1,65 @@
+flowchart TB
+    csv[/"PaySim CSV"/]
+    sim["Replay simulator<br/>--seed --rate<br/>--limit --bad-every"]
+
+    subgraph kafka["Kafka (KRaft)"]
+        tx[["transaction-events<br/>3 partitions<br/>key = source account"]]
+        alerts[["risk-alerts"]]
+        dlq[["dead-letter-events"]]
+    end
+
+    subgraph hot["Hot path (realtime)"]
+        rt["consumer-rt<br/>validate, dedupe by event_id<br/>1/5-min windows, running totals<br/>alert rules"]
+        sqlite[("SQLite")]
+        dash["Streamlit dashboard"]
+    end
+
+    subgraph cold["Historical path"]
+        arch["archiver<br/>batches: 500 events or 10 s"]
+        lake[("SeaweedFS (S3)<br/>raw-events/<br/>date=…/event_type=…")]
+        loader["loader<br/>new files every 15 s"]
+        subgraph ch["ClickHouse"]
+            bronze[("raw_events (bronze)<br/>every copy")]
+            silver[("transactions (silver)<br/>one row per event_id")]
+            alertview["alerts view"]
+        end
+    end
+
+    reports["sql/ report queries<br/>isFraud used only here"]
+    recon["reconcile<br/>window KPIs, both paths"]
+
+    subgraph mon["Monitoring"]
+        exp["kafka-exporter"]
+        prom["Prometheus"]
+        graf["Grafana"]
+    end
+
+    csv --> sim -->|"JSON events"| tx
+    tx -->|"group consumer-rt"| rt
+    rt --> sqlite --> dash
+    rt -->|"alert"| alerts
+    rt -->|"bad event"| dlq
+    tx -->|"group archiver"| arch
+    arch -->|"JSON Lines files"| lake
+    lake --> loader -->|"INSERT … FROM s3()"| bronze
+    bronze -->|"materialized view"| silver --> alertview
+    silver --> reports
+    alertview --> reports
+
+    sqlite -.-> recon
+    bronze -.-> recon
+
+    exp -.->|"offsets, lag per group"| kafka
+    prom -.->|"scrape"| exp
+    prom -.->|"scrape :8000"| rt
+    graf -.-> prom
+
+    classDef topic fill:#fff4e6,stroke:#e8590c,color:#000
+    classDef store fill:#e7f5ff,stroke:#1971c2,color:#000
+    classDef app fill:#ebfbee,stroke:#2f9e44,color:#000
+    classDef tool fill:#f8f9fa,stroke:#495057,stroke-dasharray:4 3,color:#000
+
+    class tx,alerts,dlq topic
+    class sqlite,lake,bronze,silver store
+    class sim,rt,arch,loader,dash,alertview,exp,prom,graf app
+    class reports,recon tool
