@@ -59,7 +59,7 @@ def read_record(msg: Message | None, counts: dict[str, int]) -> dict | None:
 
 
 def batch_is_due(size: int, started: float, now: float) -> bool:
-    """Flush when the batch is full, or when its oldest event has waited long enough."""
+    """size = messages read since the last commit. Due when enough are pending, or the oldest waited long enough."""
     if size == 0:
         return False
     return size >= BATCH_SIZE or now - started >= BATCH_SECONDS
@@ -76,19 +76,23 @@ def flush(consumer: Consumer, client: BaseClient, bucket: str, records: list[dic
 def run(consumer: Consumer, client: BaseClient, bucket: str, counts: dict[str, int]) -> None:
     consumer.subscribe([TOPIC], on_assign=log_assignment)
     records: list[dict] = []
+    pending = 0
     started = 0.0
     while True:
         msg = consumer.poll(1.0)
         Path(HEARTBEAT_PATH).touch()
+        if msg is not None and not msg.error():
+            if pending == 0:
+                started = time.monotonic()
+            pending += 1
         record = read_record(msg, counts)
         if record is not None:
-            if not records:
-                started = time.monotonic()
             records.append(record)
-        if batch_is_due(len(records), started, time.monotonic()):
+        if batch_is_due(pending, started, time.monotonic()):
             flush(consumer, client, bucket, records)
             counts["archived"] += len(records)
             records = []
+            pending = 0
 
 
 def main() -> None:

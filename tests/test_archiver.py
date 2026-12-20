@@ -4,7 +4,8 @@ from test_archiver_lake import FakeS3, s3_error
 from test_consumer import FakeMessage
 from test_validation import to_bytes, valid_event
 
-from archiver.archiver import BATCH_SECONDS, BATCH_SIZE, batch_is_due, flush, read_record
+import archiver.archiver
+from archiver.archiver import BATCH_SECONDS, BATCH_SIZE, batch_is_due, flush, read_record, run
 
 
 class FakeConsumer:
@@ -22,6 +23,22 @@ class BrokenS3(FakeS3):
 
     def put_object(self, Bucket: str, Key: str, Body: bytes, ContentType: str) -> None:
         raise s3_error("503")
+
+
+class ScriptedConsumer(FakeConsumer):
+    """poll() returns the given messages, then stops the loop the way Ctrl+C does."""
+
+    def __init__(self, messages: list[FakeMessage]):
+        super().__init__()
+        self.messages = messages
+
+    def subscribe(self, topics: list[str], on_assign: object) -> None:
+        pass
+
+    def poll(self, timeout: float) -> FakeMessage:
+        if not self.messages:
+            raise KeyboardInterrupt
+        return self.messages.pop(0)
 
 
 def new_counts() -> dict[str, int]:
@@ -80,3 +97,18 @@ def test_failed_write_does_not_commit():
     with pytest.raises(ClientError):
         flush(consumer, BrokenS3(), "raw-events", [record])
     assert consumer.commits == 0
+
+
+def test_an_invalid_event_at_the_end_is_still_committed(tmp_path, monkeypatch):
+    monkeypatch.setattr(archiver.archiver, "HEARTBEAT_PATH", str(tmp_path / "heartbeat"))
+    monkeypatch.setattr(archiver.archiver, "BATCH_SECONDS", 0)
+    consumer = ScriptedConsumer([FakeMessage(b"not json")])
+    s3 = FakeS3()
+    counts = {"archived": 0, "invalid": 0}
+
+    with pytest.raises(KeyboardInterrupt):
+        run(consumer, s3, "raw-events", counts)
+
+    assert consumer.commits == 1
+    assert s3.objects == {}
+    assert counts == {"archived": 0, "invalid": 1}
