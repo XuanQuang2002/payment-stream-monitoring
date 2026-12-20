@@ -93,7 +93,12 @@ git clone <this-repo-url>
 cd payment-stream-monitoring
 ```
 
-Download PaySim from https://www.kaggle.com/datasets/ealaxi/paysim1, unzip it, and put the CSV in `data/`:
+Download PaySim from https://www.kaggle.com/datasets/ealaxi/paysim1, unzip it, and put the CSV in a new `data/`
+folder (git does not create it, because the CSV is git-ignored):
+
+```bash
+mkdir -p data
+```
 
 ```
 data/PS_20174392719_1491204439457_log.csv    (about 470 MB, 6,362,620 rows)
@@ -107,11 +112,12 @@ cp .env.example .env
 
 Open `.env` and replace every `change-me` value with your own. You can generate a secret with
 `openssl rand -hex 20`. `.env` is git-ignored, so the real values never reach the repository.
-Docker Compose stops with an error if one of them is missing.
+Docker Compose stops with an error if a value is missing, but it does start with the `change-me` placeholders,
+and the ports are reachable from your network, so do not skip this step.
 
 If a port is already in use on your machine, change it in `.env`: `KAFKA_EXTERNAL_PORT` (default 9092),
-`SEAWEEDFS_S3_PORT` (8333) or `CLICKHOUSE_HTTP_PORT` (8123). For Kafka, use your port wherever this README
-says `localhost:9092`.
+`SEAWEEDFS_S3_PORT` (8333), `CLICKHOUSE_HTTP_PORT` (8123), `DASHBOARD_PORT` (8501), `PROMETHEUS_PORT` (9090) or
+`GRAFANA_PORT` (3000). For Kafka, use your port wherever this README says `localhost:9092`.
 
 **3. Start the services**
 
@@ -121,8 +127,7 @@ docker compose ps -a
 ```
 
 Expected: `kafka`, `consumer-rt`, `archiver`, `loader`, `dashboard`, `seaweedfs`, `clickhouse`, `kafka-exporter`,
-`prometheus` and `grafana` are `Up (healthy)`, and `kafka-init` is `Exited (0)` (it created the three topics and
-stopped). The first start takes about 30 seconds.
+`prometheus` and `grafana` are `Up (healthy)`, and `kafka-init` is `Exited (0)` (it created the three topics and stopped). The first start builds the application image and downloads about 2–3 GB of images, so it can take several minutes; later starts take about 30 seconds.
 
 **4. Replay events into Kafka**
 
@@ -130,13 +135,14 @@ stopped). The first start takes about 30 seconds.
 docker compose run --rm simulator --rate 10 --limit 1000
 ```
 
-The last log line should read `Replay finished: sent=1000 ok=1000 failed=0 not_delivered=0`.
+The last log line should read `Replay finished: valid=1000 bad=0 ok=1000 failed=0 not_delivered=0 in ... s`.
 
 | Option | Meaning | Default |
 |---|---|---|
 | `--rate` | Events per second: 1, 10 or 50 | 10 |
 | `--limit` | Stop after this many CSV rows | 1000 |
 | `--seed` | Used in `event_id`, so a replay is reproducible | 42 |
+| `--bad-every` | Also send one schema-broken event after every N valid ones (tests the dead-letter path) | none |
 
 Count the messages per partition:
 
@@ -168,8 +174,7 @@ docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh \
 
 **6. Open the dashboard**
 
-Open http://localhost:8501. It refreshes every 5 seconds, or at once with **Refresh now**. The window charts show
-the latest 60 one-minute (or 12 five-minute) windows; tick **Show all windows** to see the whole history. It refreshes every 5 seconds. Replay more rows to watch it update:
+Open http://localhost:8501. It refreshes every 5 seconds, or at once with **Refresh now**. The window charts show the latest 60 one-minute (or 12 five-minute) windows; tick **Show all windows** to see the whole history. Replay more rows to watch it update:
 
 ```bash
 docker compose run --rm simulator --rate 50 --limit 3000
@@ -385,7 +390,9 @@ offsets when it had records to write, so its lag stayed at 1 forever. The archiv
 ## Tests and lint
 
 ```bash
+python3.12 -m venv .venv                 # once
 source .venv/bin/activate
+pip install -r requirements.txt          # once
 pytest -v
 ruff check . && ruff format --check .
 ```
