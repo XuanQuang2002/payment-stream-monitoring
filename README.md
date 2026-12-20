@@ -22,7 +22,7 @@ Course project P3, BK Fintech Data Engineer, Module 3.
 | KPI comparison: 1- and 5-minute windows match between SQLite and ClickHouse (`reconcile`) | Done |
 | Monitoring: Prometheus (kafka-exporter lag, consumer-rt metrics) and a provisioned Grafana dashboard | Done |
 | Failure scenarios: archiver stopped, consumer-rt stopped (evidence in `docs/evidence/`) | Done |
-| Reliability test | Planned (week 3) |
+| Reliability test: 10,000 events, consumer-rt stopped mid-run, all stores checked | Done |
 
 ## Architecture
 
@@ -353,6 +353,34 @@ Lag for `consumer-rt` rose from 0 to 3,308 while the archiver kept up. The "targ
 turned red. After `docker compose start consumer-rt`, it resumed at its committed offsets (logged as
 `resuming at offset ...`), the lag drained to 0, and SQLite ended at exactly 6,000 rows: no loss and no double
 counting. Evidence: `grafana_consumer_rt_stopped.png`, `grafana_consumer_rt_recovered.png`, `logs_restart.txt`.
+
+## Reliability test
+
+`tests/reliability_test.sh` replays a fixed run (10,000 PaySim rows, seed 42, 50 events/sec, plus one schema-broken
+event after every 100 valid ones), stops `consumer-rt` for 30 seconds after the first 60, waits until both consumer
+lags are 0 and ClickHouse has loaded everything, then checks every store and runs `reconcile --all-windows`.
+It exits 0 only if every check passes. It refuses to run unless `transaction-events` is empty:
+
+```bash
+docker compose down -v && docker compose up -d --build    # deletes all data volumes
+tests/reliability_test.sh | tee docs/evidence/reliability_test.txt
+```
+
+Result of the fixed run (full output: `docs/evidence/reliability_test.txt`):
+
+| Item | Value |
+|---|---|
+| Events sent by producer | 10100 (10000 valid + 100 bad) |
+| Valid events processed by the realtime consumer | 10000 |
+| Bad events sent to dead-letter | 100 |
+| Raw records stored in SeaweedFS (S3) | 10000 |
+| Records in ClickHouse (bronze / silver) | 10000 / 10000 |
+| Consumer lag before the failure | 0 |
+| Consumer lag during the failure | 1564 |
+| Consumer lag after recovery | 0 |
+
+The first run of this test found a bug: the last event of the stream was a bad one, and the archiver only committed
+offsets when it had records to write, so its lag stayed at 1 forever. The archiver now commits skipped messages too.
 
 ## Tests and lint
 
