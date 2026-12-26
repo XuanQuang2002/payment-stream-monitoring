@@ -2,7 +2,7 @@
 
 **Báo cáo kỹ thuật, Đề tài P3, Project Module 3, BK Fintech Data Engineer**
 
-Học viên: <Phạm Xuân Quang>
+Học viên: Phạm Xuân Quang
 Mã nguồn: README.md trong repo mô tả cách chạy lại toàn bộ hệ thống từ một máy sạch.
 
 ## 1. Bài toán và mục tiêu
