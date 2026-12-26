@@ -1,0 +1,12 @@
+NAME                                         IMAGE                                   COMMAND                   SERVICE          CREATED        STATUS                    PORTS
+payment-stream-monitoring-archiver-1         payment-stream-monitoring-archiver      "python -m archiver.…"    archiver         19 hours ago   Up 19 hours (healthy)     
+payment-stream-monitoring-clickhouse-1       clickhouse/clickhouse-server:25.8       "/entrypoint.sh"          clickhouse       19 hours ago   Up 19 hours (healthy)     0.0.0.0:8123->8123/tcp, [::]:8123->8123/tcp
+payment-stream-monitoring-consumer-rt-1      payment-stream-monitoring-consumer-rt   "python -m consumer_…"    consumer-rt      19 hours ago   Up 18 hours (healthy)     
+payment-stream-monitoring-dashboard-1        payment-stream-monitoring-dashboard     "streamlit run src/d…"    dashboard        19 hours ago   Up 19 hours (healthy)     0.0.0.0:8501->8501/tcp, [::]:8501->8501/tcp
+payment-stream-monitoring-grafana-1          grafana/grafana:13.3.3                  "/run.sh"                 grafana          19 hours ago   Up 19 hours (healthy)     0.0.0.0:3000->3000/tcp, [::]:3000->3000/tcp
+payment-stream-monitoring-kafka-1            apache/kafka:3.9.1                      "/__cacert_entrypoin…"    kafka            19 hours ago   Up 19 hours (healthy)     0.0.0.0:9094->9092/tcp, [::]:9094->9092/tcp
+payment-stream-monitoring-kafka-exporter-1   danielqsj/kafka-exporter:v1.12.0        "/bin/kafka_exporter…"    kafka-exporter   19 hours ago   Up 19 hours (healthy)     9308/tcp
+payment-stream-monitoring-kafka-init-1       apache/kafka:3.9.1                      "/bin/sh -c 'set -e\n…"   kafka-init       19 hours ago   Exited (0) 18 hours ago   
+payment-stream-monitoring-loader-1           payment-stream-monitoring-loader        "python -m loader.lo…"    loader           19 hours ago   Up 19 hours (healthy)     
+payment-stream-monitoring-prometheus-1       prom/prometheus:v3.16.0                 "/bin/prometheus --c…"    prometheus       19 hours ago   Up 19 hours (healthy)     0.0.0.0:9090->9090/tcp, [::]:9090->9090/tcp
+payment-stream-monitoring-seaweedfs-1        chrislusf/seaweedfs:4.56                "weed -logtostderr=t…"    seaweedfs        19 hours ago   Up 19 hours (healthy)     0.0.0.0:8333->8333/tcp, [::]:8333->8333/tcp

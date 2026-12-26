@@ -611,3 +611,7 @@ Tất cả nằm trong `docs/evidence/`. Cách tạo lại từng file được 
 | `logs_bad_event.txt` | Truy vết một sự kiện lỗi qua log, dead-letter và metrics | 6.2 |
 | `reconcile_kpi.txt` | Kết quả đối soát trên tập 10.000 sự kiện | 6.3 |
 | `clickhouse_queries.txt` | Kết quả 5 truy vấn báo cáo | 6.4, 6.5 |
+| `streamlit_dashboard.png` | Dashboard nghiệp vụ: 4 chỉ số, biểu đồ theo cửa sổ, tỉ trọng theo loại | 4.5 |
+| `data_samples.txt` | Mẫu dữ liệu ở mọi nơi lưu trữ: file trên lake, bronze, SQLite, risk-alerts, dead-letter | 4.2 đến 4.4 |
+| `unit_tests.txt` | Output của pytest (103 test) và ruff | 5.1 |
+| `compose_health.txt` | Trạng thái và health check của mọi service | 3.6 |
